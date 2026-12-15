@@ -1,0 +1,119 @@
+import { RuuviDecoder } from "./ruuvi-decoder.js";
+import type { ExtendedSensorReading } from "@ruuvi-home/shared";
+
+// Parses one Ruuvi Gateway message into a sensor reading.
+// Shared by the legacy MQTT client and the NATS JetStream ingester, so both
+// paths accept exactly the same payloads.
+
+const MAX_MESSAGE_BYTES = 8192;
+const MAX_TOPIC_LENGTH = 256;
+const MAX_BLE_HEX_LENGTH = 200;
+const RUUVI_MANUFACTURER_MARKER = "9904"; // 0x0499, little endian
+const RUUVI_PAYLOAD_HEX_LENGTH = 48; // data format 5: 24 bytes
+
+export type ParseFailure =
+  | "too-large"
+  | "bad-topic"
+  | "bad-json"
+  | "no-data"
+  | "not-ruuvi"
+  | "no-temperature";
+
+export type ParseResult =
+  | { ok: true; reading: ExtendedSensorReading }
+  | { ok: false; reason: ParseFailure };
+
+// Accepts an MQTT topic (`ruuvi/<gw>/<tag>`) or the NATS subject the NATS
+// MQTT server turns it into (`ruuvi.<gw>.<tag>`).
+export function topicParts(topicOrSubject: string): string[] {
+  const separator = topicOrSubject.includes("/") ? "/" : ".";
+  return topicOrSubject.split(separator);
+}
+
+export function isValidTopic(topicOrSubject: string): boolean {
+  return (
+    topicOrSubject.length > 0 &&
+    topicOrSubject.length <= MAX_TOPIC_LENGTH &&
+    topicParts(topicOrSubject)[0] === "ruuvi"
+  );
+}
+
+export function extractRuuviFromBle(bleHex: string): string | null {
+  if (bleHex.length > MAX_BLE_HEX_LENGTH || !/^[0-9A-Fa-f]*$/.test(bleHex)) {
+    return null;
+  }
+  const upper = bleHex.toUpperCase();
+  const markerIndex = upper.indexOf(RUUVI_MANUFACTURER_MARKER);
+  if (markerIndex === -1) {
+    return null;
+  }
+  const start = markerIndex + RUUVI_MANUFACTURER_MARKER.length;
+  const payload = upper.slice(start, start + RUUVI_PAYLOAD_HEX_LENGTH);
+  return payload.length === RUUVI_PAYLOAD_HEX_LENGTH ? payload : null;
+}
+
+function sensorMacFromTopic(parts: string[], fallback: string): string {
+  // ruuvi/<gateway>/<tag> or legacy ruuvi/<tag>
+  const fromTopic = parts.length >= 3 ? parts[2] : parts[1];
+  return (fromTopic || fallback).toLowerCase();
+}
+
+export function parseGatewayMessage(
+  topicOrSubject: string,
+  payload: Uint8Array,
+  nowSeconds: number,
+): ParseResult {
+  if (payload.length > MAX_MESSAGE_BYTES) {
+    return { ok: false, reason: "too-large" };
+  }
+  if (!isValidTopic(topicOrSubject)) {
+    return { ok: false, reason: "bad-topic" };
+  }
+
+  let gateway: unknown;
+  try {
+    gateway = JSON.parse(Buffer.from(payload).toString("utf8"));
+  } catch {
+    return { ok: false, reason: "bad-json" };
+  }
+  if (!gateway || typeof gateway !== "object") {
+    return { ok: false, reason: "bad-json" };
+  }
+  const { data, ts } = gateway as { data?: unknown; ts?: unknown };
+  if (typeof data !== "string") {
+    return { ok: false, reason: "no-data" };
+  }
+
+  const ruuviHex = extractRuuviFromBle(data);
+  const decoded = ruuviHex ? RuuviDecoder.decode(ruuviHex) : null;
+  if (!decoded) {
+    return { ok: false, reason: "not-ruuvi" };
+  }
+  if (decoded.temperature === null) {
+    return { ok: false, reason: "no-temperature" };
+  }
+
+  const timestamp =
+    typeof ts === "number" && ts > 0 ? Math.floor(ts) : nowSeconds;
+
+  return {
+    ok: true,
+    reading: {
+      sensorMac: sensorMacFromTopic(
+        topicParts(topicOrSubject),
+        decoded.mac || "unknown",
+      ),
+      temperature: decoded.temperature,
+      humidity: decoded.humidity ?? null,
+      timestamp,
+      pressure: decoded.pressure,
+      batteryVoltage: decoded.batteryVoltage,
+      txPower: decoded.txPower,
+      movementCounter: decoded.movementCounter,
+      measurementSequence: decoded.measurementSequence,
+      accelerationX: decoded.accelerationX,
+      accelerationY: decoded.accelerationY,
+      accelerationZ: decoded.accelerationZ,
+    },
+  };
+}

@@ -50,6 +50,7 @@ services:
         condition: service_healthy
     environment:
       - NODE_ENV=production
+      - STORAGE=sqlite # legacy Mosquitto + SQLite pipeline
       - MQTT_HOST=mosquitto
       - MQTT_PORT=8883
       - MQTT_USER=ruuvi

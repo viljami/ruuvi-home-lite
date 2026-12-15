@@ -5,11 +5,11 @@ import sqlite, {
 import * as fs from "fs";
 import * as path from "path";
 import { MigrationManager, MigrationStatus } from "./migration-manager.js";
+import type { AggregatedDataRow, SensorStore } from "./sensor-store.js";
 import type {
   ExtendedSensorReading,
   ExtendedSensorReadingWithAge,
   SensorReading,
-  AggregatedSensorData,
   SensorName,
 } from "@ruuvi-home/shared";
 const { Database: LiteDatabaseValue } = sqlite;
@@ -22,13 +22,9 @@ export type LatestSensorReading = ExtendedSensorReadingWithAge;
 // Re-export SensorName for use in other modules
 export type { SensorName };
 
-// Extended type to match database column names
-export interface AggregatedDataRow
-  extends Omit<AggregatedSensorData, "count" | "isAggregated"> {
-  dataPoints: number; // count of data points in bucket
-}
+export type { AggregatedDataRow } from "./sensor-store.js";
 
-export class Database {
+export class Database implements SensorStore {
   private db!: LiteDatabase;
   private migrationManager!: MigrationManager;
   private insertStatement!: LiteStatement;

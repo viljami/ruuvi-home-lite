@@ -1,0 +1,76 @@
+# Ruuvi Home Lite on NATS JetStream + Edgewit.
+#
+#   Ruuvi Gateway --MQTT:1883--> nats (JetStream stream RUUVI)
+#                 --> ruuvi-app (ingester + dashboard :3000) --> edgewit
+#
+# First run: ./scripts/edgewit-setup.sh, then `make edgewit-up`.
+# Point the gateway's MQTT settings at this host, port 1883, user "gateway",
+# password NATS_GATEWAY_PASS from .env.edgewit, topic prefix "ruuvi".
+
+services:
+  nats:
+    image: nats:2.12-alpine
+    container_name: ruuvi-nats
+    command: ["-c", "/etc/nats/nats.conf"]
+    restart: unless-stopped
+    env_file: .env.edgewit # NATS_GATEWAY_PASS, NATS_INGEST_PASS, JETSTREAM_MAX_FILE_STORE
+    ports:
+      - "1883:1883" # MQTT for the Ruuvi Gateway
+    volumes:
+      - ./deploy/nats/nats.conf:/etc/nats/nats.conf:ro
+      - nats_data:/data
+    networks: [ruuvi]
+
+  edgewit:
+    image: ${EDGEWIT_IMAGE:-ghcr.io/viljami/edgewit:main}
+    container_name: ruuvi-edgewit
+    restart: unless-stopped
+    environment:
+      EDGEWIT_DATA_DIR: /data
+      EDGEWIT_AUTH__ENABLED: "true"
+      EDGEWIT_AUTH__TOKEN_FILE: /run/secrets/edgewit_token
+    secrets: [edgewit_token]
+    volumes:
+      - edgewit_data:/data
+    # No published port: only the app talks to Edgewit. For debugging, add
+    # ports: ["127.0.0.1:9200:9200"].
+    networks: [ruuvi]
+
+  ruuvi-app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ruuvi-home
+    restart: unless-stopped
+    env_file: .env.edgewit
+    environment:
+      NODE_ENV: production
+      STORAGE: edgewit
+      NATS_URL: nats://nats:4222
+      NATS_USER: ingest
+      EDGEWIT_URL: http://edgewit:9200
+      EDGEWIT_TOKEN_FILE: /run/secrets/edgewit_token
+    secrets: [edgewit_token]
+    ports:
+      - "3000:3000"
+    volumes:
+      - web_certs:/app/certs
+    depends_on: [nats, edgewit]
+    networks: [ruuvi]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsk https://localhost:3000/api/health || curl -fs http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+secrets:
+  edgewit_token:
+    file: ./secrets/edgewit_token
+
+networks:
+  ruuvi:
+
+volumes:
+  nats_data:
+  edgewit_data:
+  web_certs:
