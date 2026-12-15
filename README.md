@@ -49,6 +49,34 @@ make dev
 cd nginx && sudo ./install-nginx.sh
 ```
 
+## 🧪 NATS JetStream + Edgewit pipeline (preview)
+
+An alternative to Mosquitto + SQLite: the Ruuvi Gateway publishes over MQTT to
+[NATS](https://nats.io)' built-in MQTT listener, a JetStream stream keeps every
+message durably, and the backend ingests it into
+[Edgewit](https://github.com/viljami/edgewit). The dashboard is unchanged.
+
+```bash
+make edgewit-up   # creates secrets/ and .env.edgewit on first run, then starts nats, edgewit and the app
+```
+
+Point the gateway's MQTT settings at this host, port 1883, user `gateway`,
+password `NATS_GATEWAY_PASS` from `.env.edgewit`, topic prefix `ruuvi`.
+
+| Setting (`.env.edgewit`) | Default | Meaning |
+| --- | --- | --- |
+| `RETENTION_MONTHS` | `36` | Months of readings kept in Edgewit (monthly indices) |
+| `JETSTREAM_MAX_AGE_DAYS` | `1095` | Days of raw gateway messages kept in JetStream (0 = forever) |
+| `JETSTREAM_MAX_FILE_STORE` | `50G` | Disk JetStream may use; oldest messages are dropped first |
+| `SAMPLE_SECONDS` | `10` | At most one stored reading per tag per window (0 = every advert) |
+
+- A message is acknowledged only after Edgewit has stored it, and each reading
+  has a deterministic id, so restarts and duplicate gateways never lose or
+  double readings.
+- Copy existing SQLite history: `DB_PATH=data/ruuvi.db EDGEWIT_URL=... EDGEWIT_TOKEN_FILE=secrets/edgewit_token npm run backfill:edgewit --workspace=@ruuvi-home/backend` (safe to re-run; applies the same sampling and retention).
+- Status: `GET /api/health` (Edgewit health, ingest counters, consumer lag).
+- `STORAGE=sqlite` (the default) keeps the original Mosquitto + SQLite pipeline.
+
 ## 🌐 Access Options
 
 - **Direct Access**: `http://your-host-ip:3000` or `https://your-host-ip:3000` (if TLS enabled)

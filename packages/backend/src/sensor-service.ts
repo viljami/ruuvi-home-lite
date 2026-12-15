@@ -1,4 +1,5 @@
-import { Database, SensorName } from "./db.js";
+import type { SensorName } from "@ruuvi-home/shared";
+import type { SensorStore } from "./sensor-store.js";
 
 export interface AdminAuthResult {
   success: boolean;
@@ -14,11 +15,11 @@ export interface SensorNameOperation {
 }
 
 export class SensorService {
-  private database: Database;
+  private database: SensorStore;
   private adminSessions: Map<string, number> = new Map(); // token -> expiry timestamp
   private readonly SESSION_DURATION = 24 * 60 * 60; // 24 hours in seconds
 
-  constructor(database: Database) {
+  constructor(database: SensorStore) {
     this.database = database;
     this.cleanupExpiredSessions();
 

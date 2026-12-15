@@ -1,11 +1,25 @@
-import { Database, SensorData } from "./db.js";
+import type { ExtendedSensorReading } from "@ruuvi-home/shared";
+import { Database } from "./db.js";
 import { MQTTClient, SensorDataEvent } from "./mqtt-client.js";
-import { WebServer, ClientData } from "./web-server.js";
+import { WebServer } from "./web-server.js";
 import { SensorService } from "./sensor-service.js";
+import type { SensorStore } from "./sensor-store.js";
+import { loadPipelineConfig, type PipelineConfig } from "./config.js";
+import { findInvalidField } from "./reading-validator.js";
+import { EdgewitClient } from "./edgewit/client.js";
+import { EdgewitStore } from "./edgewit/edgewit-store.js";
+import { NatsIngester } from "./ingest/nats-ingester.js";
+import { runRetention, scheduleRetention } from "./retention-job.js";
+
+// Live pushes are for readings from the last few minutes; a replayed backlog
+// is shown by the next history query instead.
+const LIVE_PUSH_MAX_AGE_SECONDS = 5 * 60;
+const STARTUP_RETRY_MS = 5000;
 
 class RuuviServer {
-  private database!: Database;
-  private mqttClient!: MQTTClient;
+  private database!: SensorStore;
+  private mqttClient: MQTTClient | null = null;
+  private ingester: NatsIngester | null = null;
   private webServer!: WebServer;
   private sensorService!: SensorService;
   private isShuttingDown: boolean = false;
@@ -19,29 +33,77 @@ class RuuviServer {
     try {
       console.log("Starting Ruuvi Home Lite server...");
 
-      // Validate environment
-      this.validateEnvironment();
-
-      // Initialize components with error handling
-      console.log("🗃️ Initializing database...");
-      this.database = new Database(process.env.DB_PATH || "data/ruuvi.db");
-      await this.database.initialize();
-
-      console.log("🔐 Initializing sensor service...");
-      this.sensorService = new SensorService(this.database);
-
-      console.log("📡 Initializing MQTT client...");
-      this.mqttClient = new MQTTClient();
-
-      console.log("🌐 Initializing web server...");
-      this.webServer = new WebServer(this.database, this.sensorService);
-
-      this.setupEventHandlers();
+      const config = loadPipelineConfig();
+      if (config.storage === "edgewit") {
+        await this.initEdgewit(config);
+      } else {
+        await this.initSqlite();
+      }
 
       console.log("Server initialization complete");
     } catch (error) {
       console.error("❌ Server initialization failed:", error);
       process.exit(1);
+    }
+  }
+
+  // NATS JetStream -> Edgewit pipeline (STORAGE=edgewit).
+  private async initEdgewit(config: PipelineConfig): Promise<void> {
+    const store = new EdgewitStore(new EdgewitClient(config.edgewit), {
+      readingsPrefix: config.edgewit.readingsPrefix,
+      sensorNamesIndex: config.edgewit.sensorNamesIndex,
+    });
+    console.log(`Using Edgewit at ${config.edgewit.url}`);
+    await this.retryUntilReady("Edgewit", () => store.ensureIndices());
+    this.database = store;
+    this.sensorService = new SensorService(store);
+    this.webServer = new WebServer(store, this.sensorService);
+
+    const ingester = new NatsIngester(config, store);
+    ingester.on("stored", (reading: ExtendedSensorReading) => {
+      const age = Math.floor(Date.now() / 1000) - reading.timestamp;
+      if (age <= LIVE_PUSH_MAX_AGE_SECONDS) {
+        this.webServer.broadcastToClients(reading);
+      }
+    });
+    await this.retryUntilReady("NATS", () => ingester.start());
+    this.ingester = ingester;
+
+    await runRetention(store, config.edgewit.retentionMonths);
+    scheduleRetention(store, config.edgewit.retentionMonths);
+
+    this.webServer.setHealthCheck(async () => {
+      const edgewit = await store.isHealthy();
+      return { healthy: edgewit, edgewit, ingest: ingester.stats };
+    });
+  }
+
+  // Legacy MQTT (Mosquitto) -> SQLite pipeline, kept until the Edgewit
+  // pipeline has been soaked. The default (STORAGE=sqlite).
+  private async initSqlite(): Promise<void> {
+    this.validateEnvironment();
+    console.log("🗃️ Initializing database...");
+    const database = new Database(process.env.DB_PATH || "data/ruuvi.db");
+    await database.initialize();
+    this.database = database;
+    this.sensorService = new SensorService(database);
+    this.mqttClient = new MQTTClient();
+    this.webServer = new WebServer(database, this.sensorService);
+    this.setupMqttHandlers(this.mqttClient, database);
+  }
+
+  private async retryUntilReady(
+    name: string,
+    attempt: () => Promise<void>,
+  ): Promise<void> {
+    for (;;) {
+      try {
+        await attempt();
+        return;
+      } catch (error) {
+        console.warn(`${name} not ready (${String(error)}), retrying...`);
+        await new Promise((resolve) => setTimeout(resolve, STARTUP_RETRY_MS));
+      }
     }
   }
 
@@ -88,161 +150,26 @@ class RuuviServer {
     });
   }
 
-  private setupEventHandlers(): void {
-    // Handle sensor data from MQTT
-    this.mqttClient.on("sensorData", (sensorData: SensorDataEvent) => {
+  private setupMqttHandlers(mqttClient: MQTTClient, database: Database): void {
+    mqttClient.on("sensorData", (sensorData: SensorDataEvent) => {
+      const invalid = findInvalidField(
+        sensorData,
+        Math.floor(Date.now() / 1000),
+      );
+      if (invalid) {
+        console.warn(`Invalid sensor data (${invalid}), ignoring`);
+        return;
+      }
       try {
-        // Security: Validate sensor data before processing
-        if (!this.validateSensorData(sensorData)) {
-          console.warn("Invalid sensor data received, ignoring");
-          return;
-        }
-
-        // Convert to database format
-        const dbData: SensorData = {
-          sensorMac: sensorData.sensorMac,
-          temperature: sensorData.temperature,
-          humidity: sensorData.humidity,
-          timestamp: sensorData.timestamp,
-          pressure: sensorData.pressure,
-          batteryVoltage: sensorData.batteryVoltage,
-          txPower: sensorData.txPower,
-          movementCounter: sensorData.movementCounter,
-          measurementSequence: sensorData.measurementSequence,
-          accelerationX: sensorData.accelerationX,
-          accelerationY: sensorData.accelerationY,
-          accelerationZ: sensorData.accelerationZ,
-        };
-
-        // Save to database with error handling
-        try {
-          this.database.saveSensorData(dbData);
-        } catch (dbError) {
-          console.error("Failed to save sensor data to database:", dbError);
-          return;
-        }
-
-        // ZERO POLLING: Event-driven broadcast to web clients
-        const clientData: ClientData = {
-          sensorMac: sensorData.sensorMac,
-          temperature: sensorData.temperature,
-          humidity: sensorData.humidity,
-          timestamp: sensorData.timestamp,
-        };
-
-        try {
-          // This triggers immediate real-time updates, latest readings, and bucket updates
-          this.webServer.broadcastToClients(clientData);
-          // Only log every 100th update to reduce noise
-          if (Math.random() < 0.01) {
-            console.log(
-              `A update: ${sensorData.sensorMac} - ${sensorData.temperature}°C → ${this.webServer.getConnectedClients()} clients`,
-            );
-          }
-        } catch (wsError) {
-          console.error("Failed to broadcast to web clients:", wsError);
-        }
+        database.saveSensorData(sensorData);
+        this.webServer.broadcastToClients(sensorData);
       } catch (error) {
         console.error("Error processing sensor data:", error);
       }
     });
-
-    // Handle MQTT errors
-    this.mqttClient.on("error", (error) => {
+    mqttClient.on("error", (error) => {
       console.error("🔴 MQTT error:", error);
-
-      // If it's an authentication error, don't retry immediately
-      if (error.message?.includes("Not authorized")) {
-        console.error(
-          "MQTT authentication failed. Check credentials and ACL configuration.",
-        );
-        console.error(
-          "Run setup script again to regenerate credentials if needed.",
-        );
-      }
     });
-
-    // Handle MQTT disconnection
-    this.mqttClient.on("disconnected", () => {
-      console.log("🟡 MQTT disconnected, attempting to reconnect...");
-    });
-
-    // Handle MQTT connection
-    this.mqttClient.on("connect", () => {
-      console.log("🟢 MQTT connected successfully");
-    });
-  }
-
-  private validateSensorData(data: SensorDataEvent): boolean {
-    // Security: Validate all required fields
-    if (!data || typeof data !== "object") {
-      return false;
-    }
-
-    // Validate sensor MAC (required)
-    if (!data.sensorMac || typeof data.sensorMac !== "string") {
-      console.warn("Missing or invalid sensor MAC");
-      return false;
-    }
-
-    // Sanitize MAC address format
-    if (!/^[a-fA-F0-9:-]{12,17}$/.test(data.sensorMac)) {
-      console.warn("Invalid MAC address format:", data.sensorMac);
-      return false;
-    }
-
-    // Validate temperature (required)
-    if (typeof data.temperature !== "number" || isNaN(data.temperature)) {
-      console.warn("Missing or invalid temperature");
-      return false;
-    }
-
-    // Validate temperature range (-40°C to +85°C for Ruuvi sensors)
-    if (data.temperature < -40 || data.temperature > 85) {
-      console.warn("Temperature out of valid range:", data.temperature);
-      return false;
-    }
-
-    // Validate timestamp (required)
-    if (typeof data.timestamp !== "number" || data.timestamp <= 0) {
-      console.warn("Missing or invalid timestamp");
-      return false;
-    }
-
-    // Validate timestamp is reasonable (not too far in past/future)
-    const now = Math.floor(Date.now() / 1000);
-    const oneHour = 60 * 60;
-    if (Math.abs(data.timestamp - now) > oneHour) {
-      console.warn(
-        `Timestamp ${new Date(
-          data.timestamp * 1000,
-        ).toISOString()} too far from current time ${new Date().toISOString()}`,
-      );
-      return false;
-    }
-
-    // Validate optional fields if present
-    if (
-      data.humidity !== null &&
-      (typeof data.humidity !== "number" ||
-        data.humidity < 0 ||
-        data.humidity > 100)
-    ) {
-      console.warn("Invalid humidity value:", data.humidity);
-      return false;
-    }
-
-    if (
-      data.pressure !== null &&
-      (typeof data.pressure !== "number" ||
-        data.pressure < 300 ||
-        data.pressure > 1100)
-    ) {
-      console.warn("Invalid pressure value:", data.pressure);
-      return false;
-    }
-
-    return true;
   }
 
   private shutdown(exitCode: number = 0): void {
@@ -255,9 +182,8 @@ class RuuviServer {
 
     // Close components gracefully
     try {
-      if (this.mqttClient) {
-        this.mqttClient.disconnect();
-      }
+      this.mqttClient?.disconnect();
+      void this.ingester?.stop();
     } catch (error) {
       console.error("Error disconnecting MQTT client:", error);
     }

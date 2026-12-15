@@ -1,4 +1,4 @@
-.PHONY: help setup dev build test lint clean docker-build docker-up docker-down docker-logs docker-status docker-simple docker-secure docker-reset
+.PHONY: edgewit-setup edgewit-up edgewit-down edgewit-logs test-integration help setup dev build test lint clean docker-build docker-up docker-down docker-logs docker-status docker-simple docker-secure docker-reset
 
 # Detect Docker Compose command
 DOCKER_COMPOSE := $(shell if docker compose version >/dev/null 2>&1; then echo "docker compose"; else echo "docker-compose"; fi)
@@ -48,6 +48,24 @@ docker-secure:
 	@echo "🔐 Starting secure Docker deployment (HTTPS, TLS)..."
 	@$(DOCKER_COMPOSE) up --build -d
 	@echo "✅ Deployment started at https://localhost:3000"
+
+# NATS JetStream + Edgewit deployment (docker-compose.edgewit.yml)
+edgewit-setup:
+	@./scripts/edgewit-setup.sh
+
+edgewit-up: edgewit-setup
+	@$(DOCKER_COMPOSE) -f docker-compose.edgewit.yml up --build -d
+	@echo "✅ Dashboard on port 3000; point the Ruuvi Gateway's MQTT at port 1883"
+
+edgewit-down:
+	@$(DOCKER_COMPOSE) -f docker-compose.edgewit.yml down
+
+edgewit-logs:
+	@$(DOCKER_COMPOSE) -f docker-compose.edgewit.yml logs --tail=50 -f
+
+# Needs a running NATS and Edgewit; see packages/backend/tests-integration/README.md
+test-integration:
+	@npm run test:integration --workspace=@ruuvi-home/backend
 
 docker-build:
 	@echo "🔨 Building Docker images..."

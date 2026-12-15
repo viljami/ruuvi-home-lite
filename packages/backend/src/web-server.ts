@@ -1,11 +1,11 @@
-import WebSocket from "ws";
+import WebSocket, { WebSocketServer } from "ws";
 import { createServer as createHttpsServer } from "https";
 import { createServer as createHttpServer } from "http";
 import { readFileSync, existsSync } from "fs";
 import { join } from "path";
 import * as path from "path";
 import { EventEmitter } from "events";
-import { Database } from "./db.js";
+import { BUCKET_SECONDS, type SensorStore } from "./sensor-store.js";
 import { SensorService } from "./sensor-service.js";
 import type {
   SensorReading,
@@ -32,6 +32,11 @@ console.log("resolvedPublicDir", resolvedPublicDir);
 // Type alias for backward compatibility
 export type ClientData = SensorReading;
 
+// Returns pipeline status for GET /api/health; `healthy` sets 200 or 503.
+export type HealthCheck = () => Promise<
+  { healthy: boolean } & Record<string, unknown>
+>;
+
 interface ClientState {
   ws: WebSocket;
   timeRange: string;
@@ -39,13 +44,15 @@ interface ClientState {
 }
 
 export class WebServer extends EventEmitter {
-  private database: Database;
+  private database: SensorStore;
   private sensorService: SensorService;
-  private wss!: WebSocket.Server;
+  private wss!: WebSocketServer;
   private httpServer: any;
   private clientStates: Map<WebSocket, ClientState> = new Map();
 
-  constructor(database: Database, sensorService: SensorService) {
+  private healthCheck: HealthCheck | null = null;
+
+  constructor(database: SensorStore, sensorService: SensorService) {
     super();
     this.database = database;
     this.sensorService = sensorService;
@@ -90,7 +97,7 @@ export class WebServer extends EventEmitter {
   }
 
   private setupWebSocket(): void {
-    this.wss = new WebSocket.Server({ server: this.httpServer });
+    this.wss = new WebSocketServer({ server: this.httpServer });
 
     this.wss.on("connection", (ws: WebSocket) => {
       console.log("WebSocket client connected");
@@ -200,6 +207,22 @@ export class WebServer extends EventEmitter {
     if (req.method !== "GET") {
       res.writeHead(405, { ...corsHeaders, Allow: "GET, OPTIONS" });
       res.end("Method Not Allowed");
+      return;
+    }
+
+    if (req.url === "/api/health" && this.healthCheck) {
+      this.healthCheck()
+        .then((status) => {
+          res.writeHead(status.healthy ? 200 : 503, {
+            ...corsHeaders,
+            "Content-Type": "application/json",
+          });
+          res.end(JSON.stringify(status));
+        })
+        .catch(() => {
+          res.writeHead(503, corsHeaders);
+          res.end();
+        });
       return;
     }
 
@@ -334,23 +357,13 @@ export class WebServer extends EventEmitter {
       const maxRows = 1000;
       const limitedRows = aggregatedData.slice(0, maxRows);
 
-      // Define bucket sizes for the client
-      const bucketConfigs = {
-        hour: 300, // 5 minutes in seconds
-        day: 3600, // 1 hour in seconds
-        week: 21600, // 6 hours in seconds
-        month: 86400, // 1 day in seconds
-        year: 2592000, // 30 days in seconds
-      };
-
       const response: HistoricalDataMessage = {
         type: "historicalData",
         data: limitedRows,
         truncated: aggregatedData.length > maxRows,
         timeRange: timeRange as TimeRange,
         bucketSize:
-          bucketConfigs[timeRange as keyof typeof bucketConfigs] ||
-          bucketConfigs.day,
+          BUCKET_SECONDS[timeRange as TimeRange] ?? BUCKET_SECONDS.day,
         aggregated: true,
       };
 
@@ -555,6 +568,10 @@ export class WebServer extends EventEmitter {
         }
       }
     });
+  }
+
+  setHealthCheck(check: HealthCheck): void {
+    this.healthCheck = check;
   }
 
   getConnectedClients(): number {

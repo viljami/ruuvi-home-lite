@@ -87,3 +87,6 @@ coverage/
 
 # Package lock files (keep package-lock.json for consistency)
 yarn.lock
+# Ruuvi on NATS + Edgewit secrets (scripts/edgewit-setup.sh)
+.env.edgewit
+secrets/
