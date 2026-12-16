@@ -1,4 +1,4 @@
-.PHONY: help setup up down logs status reindex dev build test test-integration type-check lint clean
+.PHONY: help setup up up-local down logs status reindex dev build test test-integration type-check lint clean
 
 DOCKER_COMPOSE := $(shell if docker compose version >/dev/null 2>&1; then echo "docker compose"; else echo "docker-compose"; fi)
 
@@ -6,7 +6,8 @@ help:
 	@echo "Ruuvi Home Lite: Ruuvi Gateway -> NATS JetStream -> Edgewit -> dashboard"
 	@echo ""
 	@echo "  setup             Create secrets and .env (never overwrites)"
-	@echo "  up                Build and start NATS, Edgewit and the app"
+	@echo "  up                Pull the published images and start everything"
+	@echo "  up-local          Same, but build the app image from this checkout"
 	@echo "  down              Stop everything (data volumes are kept)"
 	@echo "  logs              Follow the logs"
 	@echo "  status            Containers and the app's health"
@@ -24,8 +25,12 @@ setup:
 	@./scripts/setup.sh
 
 up: setup
-	@$(DOCKER_COMPOSE) up --build -d
+	@$(DOCKER_COMPOSE) pull
+	@$(DOCKER_COMPOSE) up -d
 	@echo "Dashboard on port 3000. Point the Ruuvi Gateway's MQTT at this host, port 1883."
+
+up-local: setup
+	@$(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.build.yml up --build -d
 
 down:
 	@$(DOCKER_COMPOSE) down

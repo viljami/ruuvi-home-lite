@@ -4,12 +4,16 @@
 #                                truth) and the sensor-name bucket
 #                 --> ruuvi-app (ingester + dashboard :3000) --> edgewit
 #
-# First run: `make setup`, then `make up`. Runs on linux/arm64 (Raspberry
-# Pi 5, with the data on an SSD) and linux/amd64.
+# Install with install.sh (README), or from a clone with `make up`. All
+# images are published for linux/arm64 (Raspberry Pi 5, with the data on an
+# SSD) and linux/amd64; nothing is built on the target. To build the app from
+# source instead: `make up-local` (adds docker-compose.build.yml).
+#
+# The image versions below are the ones this release was tested with.
 
 services:
   nats:
-    image: nats:2.12-alpine
+    image: nats:2.12.15-alpine
     container_name: ruuvi-nats
     command: ["-c", "/etc/nats/nats.conf"]
     restart: unless-stopped
@@ -22,7 +26,7 @@ services:
     networks: [ruuvi]
 
   edgewit:
-    image: ${EDGEWIT_IMAGE:-ghcr.io/viljami/edgewit:main}
+    image: ${EDGEWIT_IMAGE:-ghcr.io/viljami/edgewit:2.0.0-alpha.49}
     container_name: ruuvi-edgewit
     restart: unless-stopped
     environment:
@@ -37,9 +41,7 @@ services:
     networks: [ruuvi]
 
   ruuvi-app:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    image: ${RUUVI_IMAGE:-ghcr.io/viljami/ruuvi-home-lite:main}
     container_name: ruuvi-home
     restart: unless-stopped
     env_file: .env

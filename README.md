@@ -15,6 +15,56 @@ stream. It is built for a Raspberry Pi 5 with an SSD.
 **Local network only.** Never expose it to the internet. See
 [`SECURITY.md`](SECURITY.md).
 
+## Install
+
+On a Raspberry Pi 5 with 64-bit Raspberry Pi OS, booting from an SSD of at
+least 256 GB, run:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/viljami/ruuvi-home-lite/main/install.sh | sudo bash
+```
+
+The installer:
+
+1. checks for a 64-bit OS, the Pi model, RAM and the disk Docker writes to
+   (it warns about an SD card or a disk under 256 GB);
+2. installs Docker with Docker's official script if it is missing (it asks
+   first);
+3. writes `/opt/ruuvi-home-lite` with the compose file, the NATS config and
+   `.env` with random passwords;
+4. pulls the published images (nothing is built on the Pi), starts NATS,
+   Edgewit and the app, and waits until the app is healthy;
+5. prints the dashboard address and the settings to type into the Ruuvi
+   Gateway (see [Ruuvi Gateway settings](#ruuvi-gateway-settings)).
+
+To read it before running it:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/viljami/ruuvi-home-lite/main/install.sh
+less install.sh
+sudo bash install.sh
+```
+
+It works the same on any 64-bit Linux (arm64 or amd64). The dashboard is on
+`http://<pi-address>:3000`.
+
+### Upgrade and manage
+
+| Command | What it does |
+| --- | --- |
+| `sudo bash /opt/ruuvi-home-lite/install.sh` | Upgrade to the newest release. Data and passwords are kept. |
+| `sudo bash /opt/ruuvi-home-lite/install.sh --status` | Containers and `GET /api/health` |
+| `sudo bash /opt/ruuvi-home-lite/install.sh --reindex` | [Rebuild Edgewit from the stream](#rebuild-edgewit-from-the-stream) |
+| `sudo bash /opt/ruuvi-home-lite/install.sh --uninstall` | Stop and remove the containers; data and settings stay |
+| `sudo bash /opt/ruuvi-home-lite/install.sh --uninstall --purge` | Also delete every reading, sensor name and password |
+| `cd /opt/ruuvi-home-lite && sudo docker compose logs -f` | Follow the logs |
+
+`--version v1.2.3` installs a given release and `--help` lists every option.
+Settings are in `/opt/ruuvi-home-lite/.env` (see [Settings](#settings)); run
+the installer again after changing them. Put local changes to the compose file
+in `docker-compose.override.yml` next to it, which an upgrade does not
+replace.
+
 ## How it works
 
 ```
@@ -34,7 +84,7 @@ Ruuvi Gateway --MQTT--> NATS (MQTT listener, port 1883)
 - **Edgewit is a search index, not storage.** It holds only what can be
   rebuilt from the stream, so it is never backed up or snapshotted. To fix it
   or move to an Edgewit with breaking changes, delete its indices and replay
-  the stream (`make reindex`).
+  the stream (`install.sh --reindex`).
 - **Every reading is stored.** There is no sampling. The dashboard asks Edgewit
   for aggregates (average, minimum, maximum) at a bucket size that fits the
   time range on screen (see [Dashboard views](#dashboard-views)).
@@ -45,24 +95,10 @@ Ruuvi Gateway --MQTT--> NATS (MQTT listener, port 1883)
 - **Sensor names** live in a NATS key-value bucket, because they are typed in
   by people and must survive a rebuild of Edgewit.
 
-## Install on a Raspberry Pi 5
+## Ruuvi Gateway settings
 
-You need a 64-bit Raspberry Pi OS, Docker with the Compose plugin, and an SSD
-for the Docker data (see [Disk use](#disk-use)). All images run on
-`linux/arm64` and `linux/amd64`.
-
-```bash
-git clone https://github.com/viljami/ruuvi-home-lite.git
-cd ruuvi-home-lite
-make up       # first run creates .env and secrets/ with random passwords
-make status   # containers and /api/health
-```
-
-The dashboard is on `http://<pi-address>:3000`.
-
-### Ruuvi Gateway settings
-
-In the gateway's web UI, under Cloud options, choose **MQTT**:
+The installer prints these with the real address and password. In the
+gateway's web UI, under Cloud options, choose **MQTT**:
 
 | Setting | Value |
 | --- | --- |
@@ -117,7 +153,7 @@ each hour, so they equal the averages of the readings.
 ## Rebuild Edgewit from the stream
 
 ```bash
-make reindex
+sudo bash /opt/ruuvi-home-lite/install.sh --reindex   # or `make reindex` in a clone
 ```
 
 This stops the app, deletes every readings and rollup index and the stream's
@@ -144,8 +180,10 @@ messages before the disk fills up.
 
 ## Settings
 
-`make setup` writes `.env` and never overwrites it. [`.env.example`](.env.example)
-lists every variable.
+The installer (or `make setup` in a clone) writes `.env` with random passwords
+and never overwrites it. [`.env.example`](.env.example) lists every variable.
+Image versions are pinned in `docker-compose.yml`; `EDGEWIT_IMAGE` and
+`RUUVI_IMAGE` override them.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -160,21 +198,37 @@ lists every variable.
 The Edgewit token is in `secrets/edgewit_token`. Edgewit has no published
 port: only the app talks to it.
 
-## Operations
-
-| Command | What it does |
-| --- | --- |
-| `make up` / `make down` | Start or stop NATS, Edgewit and the app. Data volumes are kept. |
-| `make logs` | Follow the logs |
-| `make status` | Containers and `GET /api/health`: Edgewit and NATS health, ingest counters and consumer lag |
-| `make reindex` | Rebuild Edgewit from the stream |
-
 **HTTPS.** The app serves HTTP unless it finds `web-server.crt` and
 `web-server.key` in its `web_certs` volume (`/app/certs`). You can also put
 the Nginx configuration in [`nginx/`](nginx/README.md) in front of it for a
 local subdomain.
 
 ## Development
+
+### Run from a clone
+
+The manual way, for development or to see each step. It needs Docker with the
+Compose plugin.
+
+```bash
+git clone https://github.com/viljami/ruuvi-home-lite.git
+cd ruuvi-home-lite
+make up         # creates .env and secrets/, pulls the published images, starts
+make up-local   # the same, but builds the app image from this checkout
+make status     # containers and /api/health
+```
+
+| Command | What it does |
+| --- | --- |
+| `make up` / `make up-local` / `make down` | Start or stop NATS, Edgewit and the app. Data volumes are kept. |
+| `make logs` | Follow the logs |
+| `make status` | Containers and `GET /api/health`: Edgewit and NATS health, ingest counters and consumer lag |
+| `make reindex` | Rebuild Edgewit from the stream |
+
+A clone and the installer use the same Docker project name, so they share data
+volumes; run only one of them on a machine.
+
+### Build and test
 
 ```bash
 npm install
@@ -189,6 +243,22 @@ make dev                # watch mode
 | `packages/backend` | NATS ingester, Edgewit queries, hourly rollups, retention job, WebSocket and HTTP server, `reindex` CLI |
 | `packages/frontend` | Dashboard: custom elements and a canvas chart |
 | `packages/shared` | Types for sensor data and WebSocket messages |
+| `install.sh` | The installer; `scripts/e2e-install.sh` tests it end to end |
+
+### CI and releases
+
+[`ci.yml`](.github/workflows/ci.yml) runs the unit and integration tests,
+builds the image natively on arm64 and amd64, runs the installer end to end
+with it on both, and then publishes `ghcr.io/viljami/ruuvi-home-lite`:
+
+| Event | Image tags |
+| --- | --- |
+| Push to `main` | `main`, `sha-<commit>` |
+| Tag `v1.2.3` | `1.2.3`, `1.2`, `latest` |
+
+The installer installs the newest GitHub release, or `main` while there is
+none. To release: tag `vX.Y.Z` on `main`, push the tag, then create a GitHub
+release from it.
 
 Edgewit gaps found while building this are listed in
 [`docs/edgewit-findings.md`](docs/edgewit-findings.md).
