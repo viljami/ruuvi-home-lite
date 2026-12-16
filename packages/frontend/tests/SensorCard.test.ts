@@ -331,6 +331,20 @@ describe("SensorCard", () => {
       expect(mockOnHover).toHaveBeenCalledWith(null);
     });
 
+    it("should not call onHover on touch screens, which cannot hover", () => {
+      const original = window.matchMedia;
+      window.matchMedia = ((query: string) => ({
+        matches: query !== "(hover: hover)",
+      })) as any;
+      try {
+        card.dispatchEvent(new Event("mouseenter"));
+        card.dispatchEvent(new Event("mouseleave"));
+        expect(mockOnHover).not.toHaveBeenCalled();
+      } finally {
+        window.matchMedia = original;
+      }
+    });
+
     it("should call onEditName when admin clicks MAC", () => {
       const macElement = card.querySelector(".sensor-mac") as HTMLElement;
       const clickEvent = new Event("click");
