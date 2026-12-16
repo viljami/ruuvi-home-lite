@@ -12,13 +12,13 @@ readings per second, about 490 million readings a year, kept for 3 years.
 
 | # | OpenSearch feature | What Ruuvi Home Lite does instead | Where |
 | --- | --- | --- | --- |
-| 1 | Index State Management: delete an index once it reaches an age; rollover | One index per UTC month. A daily job lists `ruuvi-readings-*` and deletes the months that fell out of the window. | `edgewit/readings-index.ts`, `retention-job.ts` |
+| 1 | Index State Management: delete an index once it reaches an age; rollover. A smaller alternative is `index.data.retention` (1 to 3650 days), which OpenSearch Serverless time-series collections take on index create, `_settings` and index templates; open-source OpenSearch does not have it. | One index per UTC month. A daily job lists `ruuvi-readings-*` and deletes the months that fell out of the window. | `edgewit/readings-index.ts`, `retention-job.ts` |
 | 2 | Index templates and auto-create on write | The backend creates each month's index, with its mapping, before it writes to it. On a replay it creates past months too. | `edgewit/edgewit-store.ts` |
 | 3 | Aliases | Searches go to the wildcard `ruuvi-readings-*`. | `edgewit/edgewit-store.ts` |
 | 4 | `_delete_by_query` | Only whole months can be deleted. There is no way to drop one sensor or a time range. | none |
 | 5 | `top_hits` aggregation or field `collapse` | The latest reading per sensor costs one `terms` aggregation plus one sorted search per sensor: 21 requests for 20 tags. | `edgewit/queries.ts` |
 | 6 | `_msearch` | The per-sensor searches in row 5 are sent one by one. | `edgewit/edgewit-store.ts` |
-| 7 | Index rollups or transforms | The backend keeps hourly rollups in `ruuvi-hourly-YYYY.MM`: one document per sensor per hour with count, sum, minimum and maximum. It recomputes the hours that got new readings every 10 seconds, and at startup compares readings and rollups hour by hour. The week, month and year views and the list of sensors read the rollups. | `rollup/` |
+| 7 | Index rollups (`_plugins/_rollup/jobs`: a scheduled job keeps a `date_histogram` plus `terms` summary index, and aggregations on it are rewritten to read the summaries) or transforms. OpenSearch materialized views are not this: they are SQL over external data such as S3, run by Spark. | The backend keeps hourly rollups in `ruuvi-hourly-YYYY.MM`: one document per sensor per hour with count, sum, minimum and maximum. It recomputes the hours that got new readings every 10 seconds, and at startup compares readings and rollups hour by hour. The week, month and year views and the list of sensors read the rollups. | `rollup/` |
 | 8 | Metrics endpoint | Health comes from `_cluster/health`, `_cat/indices` and the backend's own ingest counters at `/api/health`. | `server.ts` |
 
 ## Performance at this scale
@@ -41,3 +41,9 @@ Raspberry Pi 5 to be slower.
 | --- | --- |
 | Snapshots | The JetStream stream is the source of truth. Edgewit is rebuilt by replaying it, never restored from a backup. |
 | Scripted updates (Painless) | Sensor names moved to a NATS key-value bucket. |
+
+## After these improvements
+
+A reproducible speed comparison of Edgewit, OpenSearch, Elasticsearch and
+Quickwit, published as a blog post:
+[viljami/edgewit#140](https://github.com/viljami/edgewit/issues/140).
