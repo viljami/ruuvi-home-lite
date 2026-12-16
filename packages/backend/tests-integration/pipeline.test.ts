@@ -9,14 +9,16 @@ import { NatsIngester } from "../src/ingest/nats-ingester.js";
 import { connectNats } from "../src/nats-connection.js";
 import { prepareReindex } from "../src/reindex.js";
 import { openSensorNames } from "../src/sensor-names.js";
-import { HourlyRollup } from "../src/rollup/hourly-rollup.js";
+import { RollupKeeper } from "../src/rollup/rollup-keeper.js";
+import { HOUR } from "../src/rollup/rollup-job.js";
 import { gatewayPayload } from "../tests/fixtures/gateway.js";
 
-// Gateway -> NATS MQTT -> JetStream -> ingester -> Edgewit -> hourly rollups
-// -> store queries, sensor names in NATS KV, and a rebuild of Edgewit by
-// replaying the stream.
+// Gateway -> NATS MQTT -> JetStream -> ingester -> Edgewit (one readings
+// index with retention, an Edgewit rollup job) -> store queries, sensor names
+// in NATS KV, and a rebuild of Edgewit by replaying the stream.
 // Needs: NATS_URL, NATS_USER/NATS_PASS (backend user), MQTT_URL,
-// MQTT_USER/MQTT_PASS (gateway user), EDGEWIT_URL, EDGEWIT_TOKEN.
+// MQTT_USER/MQTT_PASS (gateway user), EDGEWIT_URL, EDGEWIT_TOKEN, and an
+// Edgewit with index rollups (2.0.0-alpha.51 or later).
 
 const env = process.env;
 const run = env.MQTT_URL && env.EDGEWIT_URL ? describe : describe.skip;
@@ -24,22 +26,30 @@ const GATEWAY = "A1:B2:C3:D4:E5:F6";
 const TAG_A = "c1:2b:3c:4d:5e:6f";
 const TAG_B = "d1:2b:3c:4d:5e:6f";
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const nowSeconds = () => Math.floor(Date.now() / 1000);
+
 run("pipeline against real NATS and Edgewit", () => {
-  const prefix = `it-readings-${Date.now()}`;
-  const hourlyPrefix = prefix.replace("readings", "hourly");
+  const suffix = Date.now();
   const config = loadPipelineConfig({
     ...env,
-    EDGEWIT_READINGS_PREFIX: prefix,
-    EDGEWIT_HOURLY_PREFIX: hourlyPrefix,
+    EDGEWIT_READINGS_INDEX: `it-readings-${suffix}`,
+    EDGEWIT_HOURLY_INDEX: `it-hourly-${suffix}`,
   });
+  const { readingsIndex, hourlyIndex } = config.edgewit;
   const client = new EdgewitClient(config.edgewit);
-  const store = new EdgewitStore(client, config.edgewit);
-  const rollup = new HourlyRollup(store);
-  const now = Math.floor(Date.now() / 1000);
+  // No delay: the job rolls up each hour as soon as it has ended.
+  const store = new EdgewitStore(client, {
+    ...config.edgewit,
+    rollupDelaySeconds: 0,
+  });
+  let now = 0;
+  let previousHour = 0; // a time in the hour before the current one
   const statusTopic = `ruuvi/${GATEWAY}/gw_status`;
   let connection: NatsConnection;
   let gateway: mqtt.MqttClient;
   let ingester: NatsIngester;
+  let rollups: RollupKeeper;
 
   // The Ruuvi Gateway publishes readings with QoS 0 (its firmware has no
   // QoS setting), uses a clean session, and keeps a retained status.
@@ -50,25 +60,44 @@ run("pipeline against real NATS and Edgewit", () => {
       { qos },
     );
 
-  const count = async () =>
+  const count = async (index = readingsIndex) =>
     (
-      await client.expect("POST", `/${prefix}-*/_count`, {
-        query: { match_all: {} },
-      })
-    ).body.count;
+      await client.expect("POST", `/${index}/_count`, undefined, [404])
+    ).body?.count ?? 0;
 
   const waitForCount = async (expected: number) => {
     for (let i = 0; i < 100; i++) {
       if ((await count()) === expected) return;
-      await new Promise((r) => setTimeout(r, 200));
+      await sleep(200);
     }
     expect(await count()).toBe(expected);
   };
 
   const startIngester = async () => {
     ingester = new NatsIngester(connection, config, store);
-    ingester.on("stored", (reading) => rollup.markDirty(reading.timestamp));
+    rollups = new RollupKeeper(store, () => ingester.stats.consumerPending === 0);
+    ingester.on("stored", (reading) => rollups.onStored(reading.timestamp));
+    await rollups.check(); // learns the watermark before anything is stored
     await ingester.start();
+  };
+
+  // Waits until ingest has caught up, then lets the keeper act, then waits
+  // for the job to roll up the hours before the current one.
+  const rollUp = async () => {
+    for (let i = 0; i < 50 && ingester.stats.consumerPending !== 0; i++) {
+      await sleep(200);
+    }
+    await rollups.check();
+    const target = Math.floor(nowSeconds() / HOUR) * HOUR;
+    for (let i = 0; i < 150; i++) {
+      const { watermark } = await store.rollupState();
+      if (watermark !== null && watermark >= target) {
+        await rollups.check(); // learns the watermark
+        return;
+      }
+      await sleep(200);
+    }
+    throw new Error("the rollup job did not run");
   };
 
   const weekTotal = async () =>
@@ -78,6 +107,14 @@ run("pipeline against real NATS and Edgewit", () => {
     );
 
   beforeAll(async () => {
+    // Readings may be at most an hour older than their arrival, so the
+    // previous hour must still be within reach.
+    if (nowSeconds() % HOUR > HOUR - 120) {
+      await sleep(((HOUR - (nowSeconds() % HOUR)) + 2) * 1000);
+    }
+    now = nowSeconds();
+    previousHour = Math.floor(now / HOUR) * HOUR - 60;
+
     connection = await connectNats(config.nats, "it-backend");
     // Fresh stream so earlier runs do not replay into this one.
     await (await jetstreamManager(connection)).streams
@@ -93,14 +130,29 @@ run("pipeline against real NATS and Edgewit", () => {
       will: { topic: statusTopic, payload: Buffer.from('{"state": "offline"}'), qos: 1, retain: true },
     });
     await startIngester();
-  });
+  }, 150_000);
 
   afterAll(async () => {
     await ingester?.stop();
     await gateway?.publishAsync(statusTopic, "", { retain: true }); // clear it
     await gateway?.endAsync();
     await connection?.close();
-    await client.send("DELETE", `/${prefix}-*,${hourlyPrefix}-*`);
+    await store.deleteAllIndices();
+  });
+
+  it("keeps readings for the retention days, and applies a changed setting", async () => {
+    const settings = async () =>
+      (await client.expect("GET", `/${readingsIndex}/_settings`)).body[
+        readingsIndex
+      ].settings.index;
+    expect(await settings()).toMatchObject({
+      data: { retention: "1095" },
+      timestamp_field: "timestamp",
+    });
+    await new EdgewitStore(client, { ...config.edgewit, retentionDays: 30 }).ensureIndices();
+    expect((await settings()).data.retention).toBe("30");
+    await store.ensureIndices();
+    expect((await settings()).data.retention).toBe("1095");
   });
 
   it("stores every reading exactly once and skips gateway status", async () => {
@@ -114,25 +166,35 @@ run("pipeline against real NATS and Edgewit", () => {
     }
     await publish(TAG_A, now - 40, 1); // the same advert from a second gateway
     await publish(TAG_B, now - 5);
-    await waitForCount(8);
+    // Two readings in the previous hour, which the rollup job will cover.
+    await publish(TAG_A, previousHour);
+    await publish(TAG_A, previousHour + 10);
+    await waitForCount(10);
     expect(ingester.stats.duplicates).toBeGreaterThanOrEqual(1);
     expect(ingester.stats.skipped).toBeGreaterThanOrEqual(1);
     expect(ingester.stats.terminated).toBe(0);
   });
 
-  it("serves the dashboard queries, long views from hourly rollups", async () => {
-    await rollup.run();
-    expect(await weekTotal()).toBe(8);
+  it("serves long views from the rollup job and newer readings", async () => {
+    // Before the job exists the long views read every reading.
+    expect(await weekTotal()).toBe(10);
+    await rollUp();
+    expect(await count(hourlyIndex)).toBeGreaterThan(0);
+    expect(await weekTotal()).toBe(10);
+
     const week = await store.getAggregatedHistoricalData("week");
-    const raw = await store.getAggregatedHistoricalData("hour");
+    const raw = await store.getAggregatedHistoricalData("day");
     const avg = (rows: typeof raw, mac: string) => {
       const mine = rows.filter((r) => r.sensorMac === mac);
       const n = mine.reduce((sum, r) => sum + r.dataPoints, 0);
       return mine.reduce((sum, r) => sum + r.avgTemperature * r.dataPoints, 0) / n;
     };
     expect(avg(week, TAG_A)).toBeCloseTo(avg(raw, TAG_A), 2);
+    // A year bucket is a whole day: rollups and recent readings joined.
+    const year = await store.getAggregatedHistoricalData("year");
+    expect(year.filter((r) => r.sensorMac === TAG_A).length).toBeLessThanOrEqual(2);
+    expect(year.reduce((sum, r) => sum + r.dataPoints, 0)).toBe(10);
     expect((await store.getRecentBuckets("week")).length).toBeGreaterThan(0);
-    expect(await rollup.reconcile(now - 3600, now)).toBe(0);
 
     const latest = await store.getLatestSensorReadings();
     expect(latest.map((r) => [r.sensorMac, r.timestamp])).toEqual([
@@ -140,13 +202,13 @@ run("pipeline against real NATS and Edgewit", () => {
       [TAG_B, now - 5],
     ]);
     const hour = await store.getAggregatedHistoricalData("hour");
-    const total = hour.reduce((sum, row) => sum + row.dataPoints, 0);
-    expect(total).toBe(8);
-    expect(hour[0]!.avgTemperature).toBe(23.36);
+    // The last 60 minutes: the 8 recent readings, and the previous hour's
+    // two when they are that recent.
+    const inHour = now - previousHour < 3600 ? 10 : 8;
+    expect(hour.reduce((sum, row) => sum + row.dataPoints, 0)).toBe(inHour);
 
     // The open and previous bucket only, for live chart updates.
     const recent = await store.getRecentBuckets("hour");
-    expect(recent.reduce((sum, row) => sum + row.dataPoints, 0)).toBe(8);
     expect(recent.every((row) => row.timestamp >= now - 600)).toBe(true);
   });
 
@@ -165,34 +227,44 @@ run("pipeline against real NATS and Edgewit", () => {
     ).toBe(false);
   });
 
-  it("buffers in JetStream while the ingester is down, then catches up", async () => {
+  it("buffers in JetStream while the ingester is down, and rebuilds rollups for late readings", async () => {
+    const watermark = (await store.rollupState()).watermark;
     await ingester.stop();
     for (const offset of [0, 10, 20]) {
       await publish(TAG_B, now + offset - 30);
     }
-    expect(await count()).toBe(8);
+    await publish(TAG_B, previousHour + 20); // an hour already rolled up
+    expect(await count()).toBe(10);
     await startIngester();
-    await waitForCount(11);
+    await waitForCount(14);
 
-    // A crash before the rollup ran is caught by reconcile.
-    const lost = new HourlyRollup(store);
-    expect(await lost.reconcile(now - 3600, now)).toBeGreaterThan(0);
-    await lost.run();
-    expect(await weekTotal()).toBe(11);
+    expect(watermark).toBeGreaterThan(previousHour);
+    expect(rollups.status.lateReadings).toBe(1);
+    await rollUp(); // rebuilds: deletes the job and its index, creates both
+    expect(rollups.status.rebuilds).toBe(1);
+    expect(await weekTotal()).toBe(14);
   });
 
-  it("rebuilds Edgewit by replaying the stream", async () => {
+  it("rebuilds Edgewit by replaying the stream, also from monthly indices of earlier versions", async () => {
+    const legacy = `${readingsIndex}-2026.01`;
+    await client.expect("PUT", `/${legacy}`, {});
+    expect(await store.legacyIndices()).toEqual([legacy]);
+
     await ingester.stop();
     const result = await prepareReindex(connection, config.nats, store);
     expect(result.deletedConsumer).toBe(true);
-    expect(result.deletedIndices.length).toBeGreaterThan(0);
-    expect(await count()).toBe(0);
+    expect(result.deletedIndices.sort()).toEqual(
+      [hourlyIndex, legacy, readingsIndex].sort(),
+    );
+    expect(await store.rollupState()).toMatchObject({ exists: false });
+    expect(await store.legacyIndices()).toEqual([]);
 
+    await store.ensureIndices();
     expect(await weekTotal()).toBe(0);
     await startIngester();
-    await waitForCount(11);
-    await rollup.run();
-    expect(await weekTotal()).toBe(11);
+    await waitForCount(14);
+    await rollUp();
+    expect(await weekTotal()).toBe(14);
     const latest = await store.getLatestSensorReadings();
     expect(latest.map((r) => [r.sensorMac, r.timestamp])).toEqual([
       [TAG_A, now - 10],

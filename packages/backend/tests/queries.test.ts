@@ -2,29 +2,49 @@ import { describe, expect, it } from "vitest";
 import {
   aggregatedQuery,
   parseAggregated,
-  parseKnownSensors,
+  lastDayQuery,
+  mergeRows,
   newestReadingQuery,
+  parseLastDay,
   parseNewestReading,
+  parseRecentSensors,
+  parseSensorKeys,
+  recentSensorsQuery,
+  rolledUpSensorsQuery,
 } from "../src/edgewit/queries.js";
+import type { AggregatedDataRow } from "../src/sensor-store.js";
+
+const range = (gte: number, lt?: number) => ({
+  range: {
+    timestamp: {
+      gte,
+      ...(lt === undefined ? {} : { lt }),
+      format: "epoch_second",
+    },
+  },
+});
 
 describe("aggregatedQuery", () => {
   it.each([
-    ["hour", "now-1h", { fixed_interval: "60s" }],
-    ["day", "now-24h", { fixed_interval: "900s" }],
-  ] as const)("%s covers %s", (range, gte, interval) => {
-    const query: any = aggregatedQuery(range);
-    expect(query.query.range.timestamp.gte).toBe(gte);
+    ["hour", "60s"],
+    ["day", "900s"],
+    ["week", "3600s"],
+    ["year", "86400s"],
+  ] as const)("%s draws %s buckets", (timeRange, interval) => {
+    const query: any = aggregatedQuery(timeRange, 1797379200);
+    expect(query.size).toBe(0);
     expect(query.aggs.sensors.aggs.buckets.date_histogram).toEqual({
       field: "timestamp",
-      ...interval,
+      fixed_interval: interval,
     });
   });
-});
 
-describe("aggregatedQuery since", () => {
-  it("limits to buckets from an epoch second for incremental updates", () => {
-    const query: any = aggregatedQuery("day", 1797379200);
-    expect(query.query.range.timestamp.gte).toBe(1797379200);
+  it("reads epoch seconds from, and up to an end when given", () => {
+    // Explicit format: a rollup index maps timestamp as a plain date.
+    expect((aggregatedQuery("day", 100) as any).query).toEqual(range(100));
+    expect((aggregatedQuery("week", 100, 200) as any).query).toEqual(
+      range(100, 200),
+    );
   });
 });
 
@@ -140,25 +160,100 @@ describe("parseNewestReading", () => {
 });
 
 describe("latest reading per sensor", () => {
-  it("lists sensors with the newest rolled-up hour, then searches from it", () => {
-    const sensors = parseKnownSensors({
-      aggregations: {
-        sensors: {
-          buckets: [
-            { key: "bb", latest: { value: 1797379200000 } },
-            { key: "aa", latest: { value: 1797382800000 } },
-          ],
+  it("lists recent sensors with their newest time, then searches from it", () => {
+    expect((recentSensorsQuery(1000) as any).query).toEqual(range(1000));
+    expect(
+      parseRecentSensors({
+        aggregations: {
+          sensors: {
+            buckets: [
+              { key: "bb", latest: { value: 1797379200000 } },
+              { key: "aa", latest: { value: 1797382800000 } },
+            ],
+          },
         },
-      },
-    });
-    expect(sensors).toEqual([
-      { sensorMac: "aa", since: 1797382800 },
+      }),
+    ).toEqual([
       { sensorMac: "bb", since: 1797379200 },
+      { sensorMac: "aa", since: 1797382800 },
     ]);
     const query: any = newestReadingQuery("aa", 1797382800);
     expect(query.query.bool.filter).toEqual([
       { term: { sensorMac: "aa" } },
-      { range: { timestamp: { gte: 1797382800 } } },
+      range(1797382800),
+    ]);
+  });
+
+  it("finds quiet sensors' newest day in the rollups", () => {
+    expect((rolledUpSensorsQuery(500) as any).query).toEqual(range(0, 500));
+    expect(
+      parseSensorKeys({
+        aggregations: { sensors: { buckets: [{ key: "aa" }, { key: "cc" }] } },
+      }),
+    ).toEqual(["aa", "cc"]);
+    const query: any = lastDayQuery(["cc"], 500);
+    expect(query.query.bool.filter).toEqual([
+      range(0, 500),
+      { terms: { sensorMac: ["cc"] } },
+    ]);
+    const day = 86_400_000;
+    expect(
+      parseLastDay({
+        aggregations: {
+          sensors: {
+            buckets: [
+              {
+                key: "cc",
+                days: {
+                  buckets: [
+                    { key: day, doc_count: 3 },
+                    { key: 2 * day, doc_count: 5 },
+                    { key: 3 * day, doc_count: 0 },
+                  ],
+                },
+              },
+              { key: "dd", days: { buckets: [] } },
+            ],
+          },
+        },
+      }),
+    ).toEqual([{ sensorMac: "cc", since: 2 * 86_400 }]);
+  });
+});
+
+describe("mergeRows", () => {
+  const row = (
+    mac: string,
+    timestamp: number,
+    avg: number,
+    min: number,
+    max: number,
+    dataPoints: number,
+    humidity: number | null = null,
+  ): AggregatedDataRow => ({
+    sensorMac: mac,
+    timestamp,
+    avgTemperature: avg,
+    minTemperature: min,
+    maxTemperature: max,
+    avgHumidity: humidity,
+    minHumidity: humidity,
+    maxHumidity: humidity,
+    dataPoints,
+  });
+
+  it("joins a bucket split between rollups and readings, weighting averages", () => {
+    expect(
+      mergeRows([
+        row("aa", 0, 20, 19, 21, 3, 40),
+        row("bb", 0, 5, 5, 5, 1),
+        row("aa", 0, 24, 18, 25, 1, null),
+        row("aa", 3600, 22, 22, 22, 2, 50),
+      ]),
+    ).toEqual([
+      row("aa", 0, 21, 18, 25, 4, 40),
+      row("bb", 0, 5, 5, 5, 1),
+      row("aa", 3600, 22, 22, 22, 2, 50),
     ]);
   });
 });

@@ -4,11 +4,12 @@ import type { PipelineConfig } from "./config.js";
 import type { EdgewitStore } from "./edgewit/edgewit-store.js";
 
 // Prepares a rebuild of Edgewit from the JetStream stream, the source of
-// truth: deletes every readings and hourly rollup index, then the ingest
-// consumer. The next ingester start creates the consumer again from the
-// stream's first message and writes every reading back, and the rollups
-// follow; readings older than RETENTION_MONTHS are skipped. Sensor names
-// live in NATS and are kept.
+// truth: deletes the rollup job, the readings and rollup indices (and the
+// monthly indices of earlier versions), then the ingest consumer. The next
+// ingester start creates the consumer again from the stream's first message
+// and writes every reading back; readings older than RETENTION_DAYS are
+// skipped. Once it has caught up, the rollup job is created again and rolls
+// up everything. Sensor names live in NATS and are kept.
 //
 // The ingester must be stopped: a running one would recreate the consumer
 // half-way through.

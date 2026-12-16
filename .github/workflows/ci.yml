@@ -10,6 +10,9 @@
 # Image tags: `main` and `sha-<short>` on every push to main; `1.2.3`, `1.2`
 # and `latest` for a release tag v1.2.3. install.sh installs the newest
 # release, or `main` while there is none.
+#
+# Compose follows Edgewit's newest build, so a daily run tests main against
+# it; that run publishes nothing.
 name: CI
 
 on:
@@ -18,6 +21,8 @@ on:
     tags: ["v*.*.*"]
   pull_request:
     branches: [main]
+  schedule:
+    - cron: "17 4 * * *"
   workflow_dispatch:
 
 concurrency:
@@ -119,13 +124,13 @@ jobs:
       - name: install.sh end to end
         run: sudo scripts/e2e-install.sh ruuvi-home-lite:ci
       - uses: docker/login-action@v4
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'push'
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Push by digest
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'push'
         id: push
         uses: docker/build-push-action@v7
         with:
@@ -135,12 +140,12 @@ jobs:
           outputs: type=image,name=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=${{ matrix.arch }}
       - name: Export digest
-        if: github.event_name != 'pull_request'
+        if: github.event_name == 'push'
         run: |
           mkdir -p /tmp/digests
           digest="${{ steps.push.outputs.digest }}"
           touch "/tmp/digests/${digest#sha256:}"
-      - if: github.event_name != 'pull_request'
+      - if: github.event_name == 'push'
         uses: actions/upload-artifact@v7
         with:
           name: digests-${{ matrix.arch }}
@@ -150,7 +155,7 @@ jobs:
 
   publish:
     needs: [test, integration, image]
-    if: github.event_name != 'pull_request'
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: read

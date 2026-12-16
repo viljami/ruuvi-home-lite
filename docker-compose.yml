@@ -9,7 +9,8 @@
 # SSD) and linux/amd64; nothing is built on the target. To build the app from
 # source instead: `make up-local` (adds docker-compose.build.yml).
 #
-# The image versions below are the ones this release was tested with.
+# NATS is pinned. Edgewit follows its newest build (`latest`, the newest
+# 2.x); CI tests against it daily. Set EDGEWIT_IMAGE to pin a version.
 
 services:
   nats:
@@ -26,7 +27,7 @@ services:
     networks: [ruuvi]
 
   edgewit:
-    image: ${EDGEWIT_IMAGE:-ghcr.io/viljami/edgewit:2.0.0-alpha.49}
+    image: ${EDGEWIT_IMAGE:-ghcr.io/viljami/edgewit:latest}
     container_name: ruuvi-edgewit
     restart: unless-stopped
     environment:

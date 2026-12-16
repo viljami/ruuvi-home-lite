@@ -35,8 +35,8 @@ JETSTREAM_MAX_FILE_STORE=200G
 # the oldest messages are dropped first.
 JETSTREAM_MAX_BYTES=-1
 
-# Retention: Edgewit months and JetStream days (both 3 years by default).
-RETENTION_MONTHS=36
+# Retention in days: Edgewit and JetStream (both 3 years by default).
+RETENTION_DAYS=1095
 JETSTREAM_MAX_AGE_DAYS=1095
 
 # Optional: password for renaming sensors in the web UI.

@@ -8,14 +8,13 @@ import { EdgewitStore } from "./edgewit/edgewit-store.js";
 import { NatsIngester } from "./ingest/nats-ingester.js";
 import { connectNats } from "./nats-connection.js";
 import { openSensorNames } from "./sensor-names.js";
-import { runRetention, scheduleRetention } from "./retention-job.js";
 import { BucketPublisher } from "./bucket-publisher.js";
-import { HourlyRollup } from "./rollup/hourly-rollup.js";
-import { retentionStart } from "./edgewit/readings-index.js";
+import { RollupKeeper } from "./rollup/rollup-keeper.js";
+import { prepareReindex } from "./reindex.js";
 
 // Ruuvi Gateway --MQTT--> NATS (JetStream stream) --> ingester --> Edgewit
-// (every reading + hourly rollups) --> dashboard. Sensor names live in a
-// NATS key-value bucket.
+// (every reading, expired by retention, and an hourly rollup job) -->
+// dashboard. Sensor names live in a NATS key-value bucket.
 
 // Live pushes are for readings from the last few minutes; a replayed backlog
 // is shown by the next history query instead.
@@ -56,19 +55,32 @@ class RuuviServer {
       connection = await connectNats(config.nats, "ruuvi-home-backend");
     });
     this.connection = connection!;
+
+    // Monthly indices of an earlier version: rebuild from the stream.
+    const legacy = await store.legacyIndices();
+    if (legacy.length > 0) {
+      console.log(
+        `Found monthly indices of an earlier version (${legacy.join(", ")}); rebuilding Edgewit from the stream`,
+      );
+      await prepareReindex(this.connection, config.nats, store);
+      await store.ensureIndices();
+    }
+
     const names = await openSensorNames(this.connection, config.nats.namesBucket);
 
     const webServer = new WebServer(store, new SensorService(names));
     this.webServer = webServer;
     const buckets = new BucketPublisher(store, webServer);
     buckets.start();
-    const rollup = new HourlyRollup(store, () => buckets.markDirty());
-    rollup.start();
-
     const ingester = new NatsIngester(this.connection, config, store);
+    const rollups = new RollupKeeper(
+      store,
+      () => ingester.stats.consumerPending === 0,
+    );
+    rollups.start();
     ingester.on("stored", (reading: ExtendedSensorReading) => {
       buckets.markDirty();
-      rollup.markDirty(reading.timestamp);
+      rollups.onStored(reading.timestamp);
       const age = Math.floor(Date.now() / 1000) - reading.timestamp;
       if (age <= LIVE_PUSH_MAX_AGE_SECONDS) {
         webServer.broadcastToClients(reading);
@@ -76,22 +88,6 @@ class RuuviServer {
     });
     await this.retryUntilReady("JetStream", () => ingester.start());
     this.ingester = ingester;
-
-    await runRetention(store, config.edgewit.retentionMonths);
-    scheduleRetention(store, config.edgewit.retentionMonths);
-
-    // Find hours a crash left without an up-to-date rollup; in the
-    // background, because it reads every month once.
-    const now = Math.floor(Date.now() / 1000);
-    void rollup
-      .reconcile(retentionStart(now, config.edgewit.retentionMonths), now)
-      .then((stale) => {
-        if (stale > 0) {
-          console.log(`Rolling up ${stale} hours that were missing or stale`);
-        }
-        return rollup.run();
-      })
-      .catch((error) => console.error("Rollup check failed:", String(error)));
 
     webServer.setHealthCheck(async () => {
       const edgewit = await store.isHealthy();
@@ -101,7 +97,7 @@ class RuuviServer {
         edgewit,
         nats,
         ingest: ingester.stats,
-        rollupPendingHours: rollup.pendingHours,
+        rollups: rollups.status,
       };
     });
   }

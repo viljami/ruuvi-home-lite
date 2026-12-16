@@ -2,6 +2,7 @@ import type { ExtendedSensorReading, TimeRange } from "@ruuvi-home/shared";
 import {
   parseTimeRange,
   previousBucketStart,
+  rangeSeconds,
   type AggregatedDataRow,
   type LatestSensorReading,
   type ReadingStore,
@@ -9,48 +10,51 @@ import {
 import { EdgewitClient } from "./client.js";
 import { bulkBody, parseBulkResponse, type BulkItemResult } from "./bulk.js";
 import {
-  READINGS_INDEX_BODY,
-  indicesPastRetention,
-  indicesToEnsure,
-  readingsIndexName,
-  readingsPattern,
+  DAY,
+  readingsIndexBody,
+  retentionSettings,
 } from "./readings-index.js";
 import {
   aggregatedQuery,
-  knownSensorsQuery,
+  lastDayQuery,
+  mergeRows,
   newestReadingQuery,
   parseAggregated,
-  parseKnownSensors,
+  parseLastDay,
   parseNewestReading,
+  parseRecentSensors,
+  parseSensorKeys,
+  recentSensorsQuery,
+  rolledUpSensorsQuery,
 } from "./queries.js";
 import {
-  HOURLY_INDEX_BODY,
+  ROLLUP_DELAY_SECONDS,
   ROLLUP_RANGES,
-  hourCountsQuery,
-  hourlyAggregatedQuery,
-  hourlyBulkBody,
-  parseHourCounts,
-  parseHourlyAggregated,
-  parseRollupSource,
-  rollupSourceQuery,
-} from "../rollup/hourly-queries.js";
+  parseExplain,
+  rollupJobBody,
+  type RollupState,
+} from "../rollup/rollup-job.js";
 
 export interface EdgewitStoreOptions {
-  readingsPrefix: string;
-  hourlyPrefix: string;
+  readingsIndex: string;
+  hourlyIndex: string; // the rollup job's target; the job has the same name
+  retentionDays: number;
+  rollupDelaySeconds?: number; // for tests
   now?: () => number; // epoch seconds, for tests
 }
 
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 
-// Edgewit holds only data rebuilt from the JetStream stream: every reading
-// in `<readingsPrefix>-YYYY.MM`, and hourly rollups of them in
-// `<hourlyPrefix>-YYYY.MM`. Delete both and replay the stream to rebuild
-// (see reindex.ts).
+// While the rollups are being built, the latest-readings list looks this far
+// back in the readings instead.
+const RECENT_SENSORS_SECONDS = 7 * DAY;
+
+// Edgewit holds only data rebuilt from the JetStream stream: every reading in
+// one index that expires by `index.data.retention`, and an Edgewit rollup job
+// that keeps hourly summaries of it. Delete both and replay the stream to
+// rebuild (see reindex.ts).
 export class EdgewitStore implements ReadingStore {
   private readonly now: () => number;
-  // Monthly indices known to exist, so writes skip the existence check.
-  private readonly knownIndices = new Set<string>();
 
   constructor(
     private readonly client: EdgewitClient,
@@ -59,54 +63,26 @@ export class EdgewitStore implements ReadingStore {
     this.now = options.now ?? nowSeconds;
   }
 
-  // Creates this and next month's indices if missing, so a month boundary
-  // never waits on index creation. Safe to call repeatedly.
+  // Creates the readings index if missing, else applies the configured
+  // retention to it. Safe to call repeatedly.
   async ensureIndices(): Promise<void> {
-    const now = this.now();
-    for (const name of indicesToEnsure(this.options.readingsPrefix, now)) {
-      await this.ensureIndex(name, READINGS_INDEX_BODY);
-    }
-    for (const name of indicesToEnsure(this.options.hourlyPrefix, now)) {
-      await this.ensureIndex(name, HOURLY_INDEX_BODY);
-    }
-  }
-
-  private async ensureIndex(name: string, body: unknown): Promise<void> {
-    if (this.knownIndices.has(name)) {
+    const { readingsIndex, retentionDays } = this.options;
+    const exists = await this.client.send("HEAD", `/${readingsIndex}`);
+    if (exists.status === 200) {
+      await this.client.expect(
+        "PUT",
+        `/${readingsIndex}/_settings`,
+        retentionSettings(retentionDays),
+      );
       return;
     }
-    const exists = await this.client.send("HEAD", `/${name}`);
-    if (exists.status !== 200) {
-      // A concurrent creator may win the race; that is fine.
-      await this.client.expect("PUT", `/${name}`, body, [400]);
-    }
-    this.knownIndices.add(name);
-  }
-
-  // Creates the monthly index of each timestamp first: a replay writes into
-  // past months.
-  private async ensureMonths(
-    prefix: string,
-    body: unknown,
-    timestamps: number[],
-  ): Promise<void> {
-    const names = new Set(timestamps.map((t) => readingsIndexName(prefix, t)));
-    for (const name of names) {
-      await this.ensureIndex(name, body);
-    }
-  }
-
-  private async bulk(
-    lines: string,
-    items: number,
-    path: string = "/_bulk",
-  ): Promise<BulkItemResult[]> {
-    const response = await this.client.expect("POST", path, lines);
-    const results = parseBulkResponse(response.body, items);
-    if (results.some((r) => r.reason?.includes("index_not_found"))) {
-      this.knownIndices.clear(); // deleted under us; check again next time
-    }
-    return results;
+    // A concurrent creator may win the race; that is fine.
+    await this.client.expect(
+      "PUT",
+      `/${readingsIndex}`,
+      readingsIndexBody(retentionDays),
+      [400],
+    );
   }
 
   // Writes readings; one result per reading, in order.
@@ -116,113 +92,97 @@ export class EdgewitStore implements ReadingStore {
     if (readings.length === 0) {
       return [];
     }
-    const { readingsPrefix } = this.options;
-    await this.ensureMonths(
-      readingsPrefix,
-      READINGS_INDEX_BODY,
-      readings.map((r) => r.timestamp),
+    const response = await this.client.expect(
+      "POST",
+      "/_bulk",
+      bulkBody(this.options.readingsIndex, readings),
     );
-    return this.bulk(bulkBody(readingsPrefix, readings), readings.length);
+    return parseBulkResponse(response.body, readings.length);
   }
 
-  // Recomputes the hourly rollups of [from, to) from the readings. Returns
-  // how many sensor-hours were written.
-  async rollUp(from: number, to: number): Promise<number> {
-    // Make readings written within the last refresh interval visible first.
-    const months = new Set(
-      [from, to - 1].map((t) =>
-        readingsIndexName(this.options.readingsPrefix, t),
-      ),
-    );
-    for (const name of months) {
-      await this.client.expect("POST", `/${name}/_refresh`, undefined, [404]);
-    }
-    const response = await this.search(
-      this.options.readingsPrefix,
-      rollupSourceQuery(from, to),
-    );
-    const docs = parseRollupSource(response.body);
-    if (docs.length === 0) {
-      return 0;
-    }
-    const { hourlyPrefix } = this.options;
-    await this.ensureMonths(
-      hourlyPrefix,
-      HOURLY_INDEX_BODY,
-      docs.map((d) => d.timestamp),
-    );
-    // Refreshed at once, so the long views and reconcile see it immediately.
-    const results = await this.bulk(
-      hourlyBulkBody(hourlyPrefix, docs),
-      docs.length,
-      "/_bulk?refresh=true",
-    );
-    const failed = results.find((r) => r.outcome !== "stored");
-    if (failed) {
-      throw new Error(`Hourly rollup write failed: ${failed.reason}`);
-    }
-    return docs.length;
+  private get jobPath(): string {
+    return `/_plugins/_rollup/jobs/${this.options.hourlyIndex}`;
   }
 
-  // Readings per hour in [from, to), from the readings or from the rollups.
-  async hourCounts(
-    from: number,
-    to: number,
-    rollup: boolean,
-  ): Promise<Map<number, number>> {
-    const prefix = rollup
-      ? this.options.hourlyPrefix
-      : this.options.readingsPrefix;
-    const response = await this.search(
-      prefix,
-      hourCountsQuery(from, to, rollup),
-    );
-    return parseHourCounts(response.body, rollup);
+  // The rollup job's progress; a missing job has no watermark.
+  async rollupState(): Promise<RollupState & { exists: boolean }> {
+    const job = await this.client.send("GET", this.jobPath);
+    if (job.status === 404) {
+      return { exists: false, watermark: null, status: null, failureReason: null };
+    }
+    const explain = await this.client.expect("GET", `${this.jobPath}/_explain`);
+    return {
+      exists: true,
+      ...parseExplain(explain.body, this.options.hourlyIndex),
+    };
   }
 
-  // Deletes whole monthly indices older than the retention window.
-  async deleteExpiredIndices(retentionMonths: number): Promise<string[]> {
-    const expired = indicesPastRetention(
-      this.options.readingsPrefix,
-      await this.indices(this.options.readingsPrefix),
-      this.now(),
-      retentionMonths,
-    ).concat(
-      indicesPastRetention(
-        this.options.hourlyPrefix,
-        await this.indices(this.options.hourlyPrefix),
+  // Creates the rollup job; an existing one (409) is kept.
+  async createRollupJob(): Promise<void> {
+    const { readingsIndex, hourlyIndex, rollupDelaySeconds } = this.options;
+    await this.client.expect(
+      "PUT",
+      this.jobPath,
+      rollupJobBody(
+        readingsIndex,
+        hourlyIndex,
         this.now(),
-        retentionMonths,
+        rollupDelaySeconds ?? ROLLUP_DELAY_SECONDS,
       ),
+      [409],
     );
-    await this.deleteIndices(expired);
-    return expired;
   }
 
-  // Deletes every readings and rollup index, before a replay of the stream
-  // rebuilds them.
+  // Runs a failed job again.
+  async restartRollupJob(): Promise<void> {
+    await this.client.expect("POST", `${this.jobPath}/_start`);
+  }
+
+  // Deletes the rollup job and its index, so a new job rolls up everything.
+  async deleteRollups(): Promise<string[]> {
+    await this.client.expect("DELETE", this.jobPath, undefined, [404]);
+    return this.deleteIndices([this.options.hourlyIndex]);
+  }
+
+  // Deletes everything Edgewit holds for Ruuvi Home Lite, before a replay
+  // of the stream rebuilds it: the rollups, the readings, and the monthly
+  // indices of earlier versions (`<index>-YYYY.MM`).
   async deleteAllIndices(): Promise<string[]> {
-    const all = [
-      ...(await this.indices(this.options.readingsPrefix)),
-      ...(await this.indices(this.options.hourlyPrefix)),
+    const { readingsIndex } = this.options;
+    return [
+      ...(await this.deleteRollups()),
+      ...(await this.deleteIndices([
+        readingsIndex,
+        ...(await this.legacyIndices()),
+      ])),
     ];
-    await this.deleteIndices(all);
-    return all;
   }
 
-  private async indices(prefix: string): Promise<string[]> {
+  // Monthly indices of earlier versions; their readings need a replay.
+  async legacyIndices(): Promise<string[]> {
+    const { readingsIndex, hourlyIndex } = this.options;
     const response = await this.client.expect(
       "GET",
-      `/_cat/indices/${readingsPattern(prefix)}?format=json`,
+      `/_cat/indices/${readingsIndex}-*,${hourlyIndex}-*?format=json`,
     );
     return (response.body ?? []).map((row: any) => String(row.index));
   }
 
-  private async deleteIndices(names: string[]): Promise<void> {
+  // The names of the indices that existed and are now gone.
+  private async deleteIndices(names: string[]): Promise<string[]> {
+    const deleted: string[] = [];
     for (const name of names) {
-      await this.client.expect("DELETE", `/${name}`, undefined, [404]);
-      this.knownIndices.delete(name);
+      const response = await this.client.expect(
+        "DELETE",
+        `/${name}`,
+        undefined,
+        [404],
+      );
+      if (response.status !== 404) {
+        deleted.push(name);
+      }
     }
+    return deleted;
   }
 
   async getAggregatedHistoricalData(
@@ -232,54 +192,74 @@ export class EdgewitStore implements ReadingStore {
     if (!range) {
       throw new Error("Invalid time range specified");
     }
-    return this.buckets(range);
+    return this.buckets(range, this.now() - rangeSeconds(range));
   }
 
   async getRecentBuckets(range: TimeRange): Promise<AggregatedDataRow[]> {
     return this.buckets(range, previousBucketStart(range, this.now()));
   }
 
-  // Hour and day views aggregate every reading; longer views the rollups.
+  // Hour and day views aggregate every reading. Longer views read the
+  // rollups up to their watermark and the readings after it, and join the
+  // bucket that straddles it.
   private async buckets(
     range: TimeRange,
-    since?: number,
+    from: number,
   ): Promise<AggregatedDataRow[]> {
-    if (ROLLUP_RANGES.has(range)) {
-      const response = await this.search(
-        this.options.hourlyPrefix,
-        hourlyAggregatedQuery(range, since),
+    const { readingsIndex, hourlyIndex } = this.options;
+    const watermark = ROLLUP_RANGES.has(range)
+      ? (await this.rollupState()).watermark
+      : null;
+    if (watermark === null || watermark <= from) {
+      return parseAggregated(
+        (await this.search(readingsIndex, aggregatedQuery(range, from))).body,
       );
-      return parseHourlyAggregated(response.body);
     }
-    const response = await this.search(
-      this.options.readingsPrefix,
-      aggregatedQuery(range, since),
-    );
-    return parseAggregated(response.body);
+    const [rolledUp, recent] = await Promise.all([
+      this.search(hourlyIndex, aggregatedQuery(range, from, watermark)),
+      this.search(readingsIndex, aggregatedQuery(range, watermark)),
+    ]);
+    return mergeRows([
+      ...parseAggregated(rolledUp.body),
+      ...parseAggregated(recent.body),
+    ]);
   }
 
-  // Sensors come from the rollups, so a new sensor appears here once its
-  // hour was rolled up (within seconds while the backend runs).
+  // Every sensor within retention: those with readings since the rollups'
+  // watermark from the readings, the rest from the rollups.
   async getLatestSensorReadings(): Promise<LatestSensorReading[]> {
-    const { readingsPrefix, hourlyPrefix } = this.options;
-    const sensors = parseKnownSensors(
-      (await this.search(hourlyPrefix, knownSensorsQuery())).body,
-    );
+    const { readingsIndex, hourlyIndex } = this.options;
     const now = this.now();
+    const { watermark } = await this.rollupState();
+    const recentFrom = Math.max(watermark ?? 0, now - RECENT_SENSORS_SECONDS);
+    const sensors = parseRecentSensors(
+      (await this.search(readingsIndex, recentSensorsQuery(recentFrom))).body,
+    );
+    if (watermark !== null) {
+      const known = new Set(sensors.map((s) => s.sensorMac));
+      const quiet = parseSensorKeys(
+        (await this.search(hourlyIndex, rolledUpSensorsQuery(watermark))).body,
+      ).filter((mac) => !known.has(mac));
+      if (quiet.length > 0) {
+        const lastDays = await this.search(
+          hourlyIndex,
+          lastDayQuery(quiet, watermark),
+        );
+        sensors.push(...parseLastDay(lastDays.body));
+      }
+    }
     const readings = await Promise.all(
       sensors.map(async ({ sensorMac, since }) =>
         parseNewestReading(
-          (
-            await this.search(
-              readingsPrefix,
-              newestReadingQuery(sensorMac, since),
-            )
-          ).body,
+          (await this.search(readingsIndex, newestReadingQuery(sensorMac, since)))
+            .body,
           now,
         ),
       ),
     );
-    return readings.filter((r): r is LatestSensorReading => r !== null);
+    return readings
+      .filter((r): r is LatestSensorReading => r !== null)
+      .sort((a, b) => a.sensorMac.localeCompare(b.sensorMac));
   }
 
   async isHealthy(): Promise<boolean> {
@@ -291,11 +271,14 @@ export class EdgewitStore implements ReadingStore {
     }
   }
 
-  private search(prefix: string, body: unknown) {
-    return this.client.expect(
+  // A missing index (no rollups yet) answers no hits.
+  private async search(index: string, body: unknown) {
+    const response = await this.client.expect(
       "POST",
-      `/${readingsPattern(prefix)}/_search`,
+      `/${index}/_search`,
       body,
+      [404],
     );
+    return response.status === 404 ? { ...response, body: {} } : response;
   }
 }

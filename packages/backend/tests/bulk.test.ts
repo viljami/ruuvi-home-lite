@@ -23,7 +23,7 @@ const reading = {
 describe("bulkBody", () => {
   it("writes a create action and document per reading, newline terminated", () => {
     expect(bulkBody("r", [reading]).split("\n")).toEqual([
-      '{"create":{"_index":"r-2026.12","_id":"aa:bb-1797345678-1"}}',
+      '{"create":{"_index":"r","_id":"aa:bb-1797345678-1"}}',
       '{"sensorMac":"aa:bb","timestamp":1797345678,"temperature":21.5,"humidity":40,"measurementSequence":1}',
       "",
     ]);
