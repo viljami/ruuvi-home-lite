@@ -18,12 +18,7 @@ const numberOrNull = (value: unknown): number | null =>
   typeof value === "number" ? value : null;
 
 function histogram(range: TimeRange): Record<string, unknown> {
-  // A calendar month reads better than a fixed 30-day bucket for a year.
-  const interval =
-    range === "year"
-      ? { calendar_interval: "month" }
-      : { fixed_interval: `${BUCKET_SECONDS[range]}s` };
-  return { field: "timestamp", ...interval };
+  return { field: "timestamp", fixed_interval: `${BUCKET_SECONDS[range]}s` };
 }
 
 // Buckets for the whole range, or only those starting at or after
@@ -87,26 +82,50 @@ export function parseAggregated(body: any): AggregatedDataRow[] {
   );
 }
 
-// Step 1 of "latest reading per sensor": which sensors exist. Edgewit has no
-// `top_hits`, so step 2 asks for each sensor's newest document.
+// Step 1 of "latest reading per sensor": which sensors exist, and the
+// newest hour each has a rollup for. It reads the small hourly index, not
+// every reading. Edgewit has no `top_hits`, so step 2 asks for each sensor's
+// newest document from that hour on.
 export function knownSensorsQuery(): Record<string, unknown> {
   return {
     size: 0,
-    aggs: { sensors: { terms: { field: "sensorMac", size: MAX_SENSORS } } },
+    aggs: {
+      sensors: {
+        terms: { field: "sensorMac", size: MAX_SENSORS },
+        aggs: { latest: { max: { field: "timestamp" } } },
+      },
+    },
   };
 }
 
-export function parseKnownSensors(body: any): string[] {
+export function parseKnownSensors(
+  body: any,
+): { sensorMac: string; since: number }[] {
   return (body?.aggregations?.sensors?.buckets ?? [])
-    .map((bucket: any) => String(bucket.key))
-    .sort();
+    .map((bucket: any) => ({
+      sensorMac: String(bucket.key),
+      since: Math.floor(Number(bucket.latest?.value ?? 0) / 1000),
+    }))
+    .sort((a: { sensorMac: string }, b: { sensorMac: string }) =>
+      a.sensorMac.localeCompare(b.sensorMac),
+    );
 }
 
-export function newestReadingQuery(sensorMac: string): Record<string, unknown> {
+export function newestReadingQuery(
+  sensorMac: string,
+  sinceSeconds: number,
+): Record<string, unknown> {
   return {
     size: 1,
     sort: [{ timestamp: "desc" }],
-    query: { term: { sensorMac } },
+    query: {
+      bool: {
+        filter: [
+          { term: { sensorMac } },
+          { range: { timestamp: { gte: sinceSeconds } } },
+        ],
+      },
+    },
   };
 }
 

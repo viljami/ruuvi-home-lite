@@ -18,7 +18,7 @@ readings per second, about 490 million readings a year, kept for 3 years.
 | 4 | `_delete_by_query` | Only whole months can be deleted. There is no way to drop one sensor or a time range. | none |
 | 5 | `top_hits` aggregation or field `collapse` | The latest reading per sensor costs one `terms` aggregation plus one sorted search per sensor: 21 requests for 20 tags. | `edgewit/queries.ts` |
 | 6 | `_msearch` | The per-sensor searches in row 5 are sent one by one. | `edgewit/edgewit-store.ts` |
-| 7 | Index rollups or transforms | Planned: the backend keeps hourly rollup indices for the week, month and year views (see row 8). | milestone 2 |
+| 7 | Index rollups or transforms | The backend keeps hourly rollups in `ruuvi-hourly-YYYY.MM`: one document per sensor per hour with count, sum, minimum and maximum. It recomputes the hours that got new readings every 10 seconds, and at startup compares readings and rollups hour by hour. The week, month and year views and the list of sensors read the rollups. | `rollup/` |
 | 8 | Metrics endpoint | Health comes from `_cluster/health`, `_cat/indices` and the backend's own ingest counters at `/api/health`. | `server.ts` |
 
 ## Performance at this scale
@@ -30,7 +30,7 @@ Raspberry Pi 5 to be slower.
 
 | # | Measurement | Result | Why it matters here |
 | --- | --- | --- | --- |
-| 9 | Aggregation speed: `terms` on `sensorMac`, then `date_histogram`, then `avg`, `min` and `max` on two fields | 1 hour (56k documents): 20 to 50 ms. 1 day (1.35M): 190 to 220 ms. 2 days (2.69M): 340 to 420 ms. That is about 7 to 8 million documents per second. | Cost grows with the documents in range. At that rate a year (about 490M documents) takes about a minute, so rollups (row 7) or faster aggregation are needed. |
+| 9 | Aggregation speed: `terms` on `sensorMac`, then `date_histogram`, then `avg`, `min` and `max` on two fields | 1 hour (56k documents): 20 to 50 ms. 1 day (1.35M): 190 to 220 ms. 2 days (2.69M): 340 to 420 ms. That is about 7 to 8 million documents per second. | Cost grows with the documents in range. At that rate a year (about 490M documents) takes about a minute, so the long views read rollups (row 7). Over the same 2.69M readings: rolling up 49 hours took 240 ms, and the week, month and year views from rollups took 17, 5 and 3 ms. |
 | 10 | Disk per document | About 95 bytes (256 MB for 2.69M documents, 12 numeric and keyword fields) | About 47 GB a year and 140 GB over 3 years for 20 tags |
 | 11 | Bulk ingest, one client, 5,000 documents per `_bulk` | About 19,000 documents per second | Sets how fast `make reindex` replays 3 years, about 1.5 billion messages |
 | 12 | Memory | The Edgewit memory benchmark stops at 1 million documents | This workload grows to about 1.5 billion. The M4 soak charts RSS against the document count. |

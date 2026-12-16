@@ -39,8 +39,8 @@ status:
 	@echo
 
 # Edgewit holds only data rebuilt from the stream. Stop the app, delete the
-# readings indices and the ingest consumer, then start the app: it replays
-# the whole stream. Sensor names are kept (they live in NATS).
+# readings and rollup indices and the ingest consumer, then start the app:
+# it replays the whole stream. Sensor names are kept (they live in NATS).
 reindex:
 	@$(DOCKER_COMPOSE) stop ruuvi-app
 	@$(DOCKER_COMPOSE) run --rm --no-deps ruuvi-app node cli/reindex.js

@@ -10,9 +10,12 @@ import { connectNats } from "./nats-connection.js";
 import { openSensorNames } from "./sensor-names.js";
 import { runRetention, scheduleRetention } from "./retention-job.js";
 import { BucketPublisher } from "./bucket-publisher.js";
+import { HourlyRollup } from "./rollup/hourly-rollup.js";
+import { retentionStart } from "./edgewit/readings-index.js";
 
 // Ruuvi Gateway --MQTT--> NATS (JetStream stream) --> ingester --> Edgewit
-// --> dashboard. Sensor names live in a NATS key-value bucket.
+// (every reading + hourly rollups) --> dashboard. Sensor names live in a
+// NATS key-value bucket.
 
 // Live pushes are for readings from the last few minutes; a replayed backlog
 // is shown by the next history query instead.
@@ -41,9 +44,10 @@ class RuuviServer {
   }
 
   private async start(config: PipelineConfig): Promise<void> {
-    const store = new EdgewitStore(new EdgewitClient(config.edgewit), {
-      readingsPrefix: config.edgewit.readingsPrefix,
-    });
+    const store = new EdgewitStore(
+      new EdgewitClient(config.edgewit),
+      config.edgewit,
+    );
     console.log(`Using Edgewit at ${config.edgewit.url}`);
     await this.retryUntilReady("Edgewit", () => store.ensureIndices());
 
@@ -58,10 +62,13 @@ class RuuviServer {
     this.webServer = webServer;
     const buckets = new BucketPublisher(store, webServer);
     buckets.start();
+    const rollup = new HourlyRollup(store, () => buckets.markDirty());
+    rollup.start();
 
     const ingester = new NatsIngester(this.connection, config, store);
     ingester.on("stored", (reading: ExtendedSensorReading) => {
       buckets.markDirty();
+      rollup.markDirty(reading.timestamp);
       const age = Math.floor(Date.now() / 1000) - reading.timestamp;
       if (age <= LIVE_PUSH_MAX_AGE_SECONDS) {
         webServer.broadcastToClients(reading);
@@ -73,6 +80,19 @@ class RuuviServer {
     await runRetention(store, config.edgewit.retentionMonths);
     scheduleRetention(store, config.edgewit.retentionMonths);
 
+    // Find hours a crash left without an up-to-date rollup; in the
+    // background, because it reads every month once.
+    const now = Math.floor(Date.now() / 1000);
+    void rollup
+      .reconcile(retentionStart(now, config.edgewit.retentionMonths), now)
+      .then((stale) => {
+        if (stale > 0) {
+          console.log(`Rolling up ${stale} hours that were missing or stale`);
+        }
+        return rollup.run();
+      })
+      .catch((error) => console.error("Rollup check failed:", String(error)));
+
     webServer.setHealthCheck(async () => {
       const edgewit = await store.isHealthy();
       const nats = !this.connection!.isClosed();
@@ -81,6 +101,7 @@ class RuuviServer {
         edgewit,
         nats,
         ingest: ingester.stats,
+        rollupPendingHours: rollup.pendingHours,
       };
     });
   }

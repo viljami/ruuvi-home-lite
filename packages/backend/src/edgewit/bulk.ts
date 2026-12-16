@@ -65,7 +65,7 @@ export function parseBulkResponse(
     }));
   }
   return items.map((item) => {
-    const result = item?.create ?? {};
+    const result = item?.create ?? item?.index ?? {};
     const status = Number(result.status ?? 500);
     return {
       outcome: itemOutcome(status),

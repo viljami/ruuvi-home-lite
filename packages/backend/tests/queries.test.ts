@@ -2,14 +2,15 @@ import { describe, expect, it } from "vitest";
 import {
   aggregatedQuery,
   parseAggregated,
+  parseKnownSensors,
+  newestReadingQuery,
   parseNewestReading,
 } from "../src/edgewit/queries.js";
 
 describe("aggregatedQuery", () => {
   it.each([
-    ["hour", "now-1h", { fixed_interval: "300s" }],
-    ["day", "now-24h", { fixed_interval: "3600s" }],
-    ["year", "now-8760h", { calendar_interval: "month" }],
+    ["hour", "now-1h", { fixed_interval: "60s" }],
+    ["day", "now-24h", { fixed_interval: "900s" }],
   ] as const)("%s covers %s", (range, gte, interval) => {
     const query: any = aggregatedQuery(range);
     expect(query.query.range.timestamp.gte).toBe(gte);
@@ -135,5 +136,29 @@ describe("parseNewestReading", () => {
 
   it("returns null when the sensor has no documents", () => {
     expect(parseNewestReading({ hits: { hits: [] } }, 0)).toBeNull();
+  });
+});
+
+describe("latest reading per sensor", () => {
+  it("lists sensors with the newest rolled-up hour, then searches from it", () => {
+    const sensors = parseKnownSensors({
+      aggregations: {
+        sensors: {
+          buckets: [
+            { key: "bb", latest: { value: 1797379200000 } },
+            { key: "aa", latest: { value: 1797382800000 } },
+          ],
+        },
+      },
+    });
+    expect(sensors).toEqual([
+      { sensorMac: "aa", since: 1797382800 },
+      { sensorMac: "bb", since: 1797379200 },
+    ]);
+    const query: any = newestReadingQuery("aa", 1797382800);
+    expect(query.query.bool.filter).toEqual([
+      { term: { sensorMac: "aa" } },
+      { range: { timestamp: { gte: 1797382800 } } },
+    ]);
   });
 });
