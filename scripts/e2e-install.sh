@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# End-to-end test of install.sh on a clean machine (CI runs it on arm64 and
+# amd64). Installs from this checkout with a locally built app image, sends
+# one Ruuvi Gateway message over MQTT, checks it is stored, then checks that
+# a second run keeps the passwords and that --uninstall --purge removes
+# everything.
+#
+#   docker build -t ruuvi-home-lite:ci .
+#   sudo scripts/e2e-install.sh ruuvi-home-lite:ci
+#
+# It uses ports 1883 and 3000 and the Docker project ruuvi-home-lite, so never
+# run it on a machine with a real install.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+IMAGE="${1:?usage: e2e-install.sh APP_IMAGE}"
+DIR="$(mktemp -d)/ruuvi-home-lite"
+GATEWAY="A1:B2:C3:D4:E5:F6"
+TAG="C1:2B:3C:4D:5E:6F"
+BLE="0201061BFF990405124148FBBE780064FFC003DCA93621128FEF2E0A68DC30"
+
+install() { bash install.sh --yes --source "$PWD" --image "$IMAGE" --dir "$DIR"; }
+fingerprint() { sha256sum "$DIR/.env" "$DIR/secrets/edgewit_token"; }
+stored() { curl -fs http://localhost:3000/api/health | sed -n 's/.*"stored":\([0-9]*\).*/\1/p'; }
+fail() {
+  echo "FAIL: $*" >&2
+  (cd "$DIR" && docker compose logs --tail=50) >&2 || true
+  exit 1
+}
+
+echo "--- First install"
+install
+before="$(fingerprint)"
+
+echo "--- A gateway message over MQTT is stored"
+password="$(sed -n 's/^NATS_GATEWAY_PASS=//p' "$DIR/.env")"
+now="$(date +%s)"
+message="{\"gw_mac\":\"$GATEWAY\",\"rssi\":-73,\"aoa\":[],\"gwts\":$now,\"ts\":$now,\"data\":\"$BLE\",\"coords\":\"\"}"
+docker run --rm --network host eclipse-mosquitto:2 mosquitto_pub \
+  -h localhost -p 1883 -u gateway -P "$password" -i "$GATEWAY" \
+  -t "ruuvi/$GATEWAY/$TAG" -m "$message"
+for _ in $(seq 30); do
+  [ "$(stored)" = 1 ] && break
+  sleep 2
+done
+[ "$(stored)" = 1 ] || fail "the reading was not stored"
+
+echo "--- A second run changes no password"
+install
+[ "$(fingerprint)" = "$before" ] || fail "a second run changed .env or the Edgewit token"
+[ "$(stat -c %a "$DIR/secrets")" = 700 ] || fail "secrets/ is not 700"
+[ "$(stat -c %a "$DIR/.env")" = 600 ] || fail ".env is not 600"
+
+echo "--- --status"
+grep -q '"healthy":true' <<<"$(bash "$DIR/install.sh" --dir "$DIR" --status)" || fail "--status is not healthy"
+
+echo "--- --uninstall --purge removes everything"
+bash "$DIR/install.sh" --dir "$DIR" --uninstall --purge --yes
+[ ! -e "$DIR" ] || fail "$DIR still exists"
+if grep -q '^ruuvi-home-lite_' <<<"$(docker volume ls --format '{{.Name}}')"; then
+  fail "data volumes are left"
+fi
+
+echo "PASS"

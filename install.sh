@@ -1,0 +1,343 @@
+#!/usr/bin/env bash
+# Ruuvi Home Lite installer for a Raspberry Pi 5 (or any 64-bit Linux).
+#
+#   curl -fsSL https://raw.githubusercontent.com/viljami/ruuvi-home-lite/main/install.sh | sudo bash
+#
+# It checks the machine, installs Docker if it is missing, writes the
+# configuration with random passwords to /opt/ruuvi-home-lite, pulls the
+# published images and starts NATS, Edgewit and the app. Running it again
+# upgrades to the newest release and keeps all data and passwords.
+#
+# Run `sudo bash install.sh --help` for the options.
+set -euo pipefail
+
+REPO="viljami/ruuvi-home-lite"
+APP_IMAGE="ghcr.io/viljami/ruuvi-home-lite"
+# The files an install needs, as paths in the repository.
+FILES="docker-compose.yml deploy/nats/nats.conf scripts/setup.sh install.sh"
+HEALTH_TRIES=60 # 5 s apart
+MIN_DISK_GB=240 # what a "256 GB" SSD shows after partitioning
+
+DIR="/opt/ruuvi-home-lite"
+VERSION=""
+ACTION="install"
+ASSUME_YES=0
+PURGE=0
+SOURCE=""
+IMAGE=""
+
+usage() {
+  cat <<'USAGE'
+Usage: sudo bash install.sh [options]
+
+Install or upgrade (the default):
+  --version REF   Release tag (v1.2.3) or branch (main). Default: the newest
+                  release, or main when there is none.
+  --dir DIR       Install directory. Default: /opt/ruuvi-home-lite
+  --yes           Answer yes to every question (needed without a terminal)
+
+Manage an install:
+  --status        Show the containers and the app's health
+  --reindex       Rebuild Edgewit by replaying the JetStream stream
+  --uninstall     Stop and remove the containers. Data and settings are kept.
+  --purge         With --uninstall: also delete all data, settings and DIR
+
+Development and CI:
+  --source DIR    Take the files from this checkout instead of downloading
+  --image IMAGE   Use this app image, already present locally (not pulled)
+
+Piped from curl, pass options after `bash -s --`:
+  curl -fsSL https://raw.githubusercontent.com/viljami/ruuvi-home-lite/main/install.sh | sudo bash -s -- --version v1.2.3
+USAGE
+}
+
+say() { printf '\033[1m==>\033[0m %s\n' "$*"; }
+warn() { printf '\033[33mWarning:\033[0m %s\n' "$*" >&2; }
+die() {
+  printf '\033[31mError:\033[0m %s\n' "$*" >&2
+  exit 1
+}
+
+# Asks a yes/no question on the terminal, also when the script is piped.
+confirm() {
+  [ "$ASSUME_YES" = 1 ] && return 0
+  if ! { : </dev/tty; } 2>/dev/null; then
+    die "$1 Run again with --yes to answer yes without a terminal."
+  fi
+  local answer
+  printf '%s [y/N] ' "$1" >/dev/tty
+  read -r answer </dev/tty
+  case "$answer" in y | Y | yes | YES) return 0 ;; *) return 1 ;; esac
+}
+
+parse_args() {
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --version) VERSION="${2:?--version needs a value}"; shift ;;
+      --dir) DIR="${2:?--dir needs a value}"; shift ;;
+      --yes | -y) ASSUME_YES=1 ;;
+      --status) ACTION="status" ;;
+      --reindex) ACTION="reindex" ;;
+      --uninstall) ACTION="uninstall" ;;
+      --purge) PURGE=1 ;;
+      --source) SOURCE="${2:?--source needs a directory}"; shift ;;
+      --image) IMAGE="${2:?--image needs a value}"; shift ;;
+      -h | --help) usage; exit 0 ;;
+      *) usage >&2; die "Unknown option: $1" ;;
+    esac
+    shift
+  done
+  if [ "$PURGE" = 1 ] && [ "$ACTION" != "uninstall" ]; then
+    die "--purge goes with --uninstall."
+  fi
+}
+
+compose() { (cd "$DIR" && docker compose "$@"); }
+
+check_system() {
+  [ "$(id -u)" = 0 ] || die "Run as root: curl ... | sudo bash"
+  [ "$(uname -s)" = "Linux" ] || die "Linux is required."
+
+  case "$(uname -m)" in
+    aarch64 | arm64 | x86_64 | amd64) ;;
+    *) die "A 64-bit system is required (found $(uname -m)). On a Raspberry Pi, install the 64-bit Raspberry Pi OS." ;;
+  esac
+  # A 32-bit userland on a 64-bit kernel still reports aarch64 above.
+  if [ "$(getconf LONG_BIT 2>/dev/null || echo 64)" != 64 ]; then
+    die "A 64-bit operating system is required. On a Raspberry Pi, install the 64-bit Raspberry Pi OS."
+  fi
+
+  local model=""
+  if [ -r /proc/device-tree/model ]; then
+    model="$(tr -d '\0' </proc/device-tree/model)"
+  fi
+  case "$model" in
+    "Raspberry Pi 5"*) say "Found $model" ;;
+    "Raspberry Pi"*) warn "Found $model. Ruuvi Home Lite is tested on a Raspberry Pi 5." ;;
+    *) say "Found $(uname -m) Linux" ;;
+  esac
+
+  local mem_kb
+  mem_kb="$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)"
+  if [ "${mem_kb:-0}" -lt 1900000 ]; then
+    warn "Less than 2 GB of RAM. Edgewit and NATS may run out of memory."
+  fi
+
+  command -v curl >/dev/null || die "curl is required: apt-get install -y curl"
+}
+
+ensure_docker() {
+  if ! command -v docker >/dev/null; then
+    confirm "Docker is not installed. Install it with Docker's official script (get.docker.com)?" ||
+      die "Docker is required. See https://docs.docker.com/engine/install/"
+    say "Installing Docker"
+    local script
+    script="$(mktemp)"
+    curl -fsSL https://get.docker.com -o "$script"
+    sh "$script"
+    rm -f "$script"
+  fi
+  if command -v systemctl >/dev/null && [ -d /run/systemd/system ]; then
+    systemctl enable --now docker >/dev/null 2>&1 || true
+  fi
+  docker info >/dev/null 2>&1 || die "Docker is installed but not running. Start it: systemctl start docker"
+  docker compose version >/dev/null 2>&1 ||
+    die "The Docker Compose plugin is missing. Install it: apt-get install -y docker-compose-plugin"
+}
+
+# All data lives in Docker volumes, so the disk under Docker's data
+# directory is the one that fills up.
+check_disk() {
+  local root device size_kb avail_kb
+  root="$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)"
+  [ -d "$root" ] || root="/"
+  read -r device size_kb avail_kb < <(df -Pk "$root" | awk 'NR == 2 {print $1, $2, $4}')
+  # Decimal GB, as disks are sold.
+  local size_gb=$((size_kb * 1024 / 1000000000)) avail_gb=$((avail_kb * 1024 / 1000000000))
+  say "Docker data in $root on $device: $avail_gb GB free of $size_gb GB"
+  case "$device" in
+    /dev/mmcblk*) warn "Docker's data is on the SD card. Three years of readings need an SSD; SD cards wear out." ;;
+  esac
+  if [ "$size_gb" -lt "$MIN_DISK_GB" ]; then
+    warn "The disk is smaller than 256 GB. 20 RuuviTags need about 210 GB for 3 years (README, Disk use). Lower JETSTREAM_MAX_FILE_STORE in $DIR/.env to fit."
+  fi
+}
+
+# Sets VERSION (a git ref) and TAG (the image tag published for it).
+resolve_version() {
+  if [ -z "$VERSION" ] && [ -z "$SOURCE" ]; then
+    VERSION="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null |
+      sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1 || true)"
+    [ -n "$VERSION" ] || VERSION="main"
+  fi
+  VERSION="${VERSION:-main}"
+  case "$VERSION" in
+    v[0-9]*) TAG="${VERSION#v}" ;;
+    *) TAG="$VERSION" ;;
+  esac
+}
+
+# Writes the install files into DIR. Each file goes to a staging copy first,
+# so a failed download leaves the installed one untouched.
+fetch_files() {
+  local file target
+  mkdir -p "$DIR"
+  for file in $FILES; do
+    target="$DIR/$file"
+    mkdir -p "$(dirname "$target")"
+    if [ -n "$SOURCE" ]; then
+      cp "$SOURCE/$file" "$target.new"
+    else
+      curl -fsSL "https://raw.githubusercontent.com/$REPO/$VERSION/$file" -o "$target.new" ||
+        die "Could not download $file for version $VERSION."
+    fi
+    mv "$target.new" "$target"
+  done
+  chmod 755 "$DIR/scripts/setup.sh" "$DIR/install.sh"
+}
+
+# Sets KEY=VALUE in DIR/.env, replacing an existing line for KEY.
+set_env() {
+  local key="$1" value="$2" env="$DIR/.env"
+  if grep -q "^$key=" "$env"; then
+    sed -i "s|^$key=.*|$key=$value|" "$env"
+  else
+    printf '%s=%s\n' "$key" "$value" >>"$env"
+  fi
+}
+
+configure() {
+  # Creates .env and secrets/edgewit_token with random passwords, only when
+  # they do not exist yet.
+  sh "$DIR/scripts/setup.sh" >/dev/null
+  set_env COMPOSE_PROJECT_NAME ruuvi-home-lite
+  set_env RUUVI_IMAGE "${IMAGE:-$APP_IMAGE:$TAG}"
+}
+
+start() {
+  if [ -n "$IMAGE" ]; then
+    say "Pulling NATS and Edgewit (app image $IMAGE is local)"
+    compose pull --quiet nats edgewit
+  else
+    say "Pulling images for $VERSION"
+    compose pull --quiet
+  fi
+  say "Starting"
+  compose up -d --remove-orphans
+}
+
+health() {
+  curl -fsk https://localhost:3000/api/health 2>/dev/null || curl -fs http://localhost:3000/api/health 2>/dev/null
+}
+
+wait_healthy() {
+  say "Waiting for the app to report healthy"
+  local tries=0
+  while [ "$tries" -lt "$HEALTH_TRIES" ]; do
+    if health >/dev/null; then
+      return 0
+    fi
+    tries=$((tries + 1))
+    sleep 5
+  done
+  compose ps >&2 || true
+  compose logs --tail=30 >&2 || true
+  die "The app did not become healthy. The logs are above; see also: cd $DIR && docker compose logs"
+}
+
+host_address() {
+  local address
+  address="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  echo "${address:-$(hostname)}"
+}
+
+summary() {
+  local address password
+  address="$(host_address)"
+  password="$(sed -n 's/^NATS_GATEWAY_PASS=//p' "$DIR/.env")"
+  cat <<SUMMARY
+
+Ruuvi Home Lite $VERSION is running.
+
+  Dashboard   http://$address:3000
+
+Ruuvi Gateway settings (gateway web UI, Cloud options, MQTT):
+
+  Server         $address
+  Port           1883 (TCP)
+  Username       gateway
+  Password       $password
+  Topic prefix   ruuvi/<gateway MAC> (the default)
+  Data format    Raw, or Raw and decoded
+  Interval       0 (send every advertisement)
+
+Manage it:
+
+  sudo bash $DIR/install.sh --status      containers and health
+  sudo bash $DIR/install.sh               upgrade to the newest release
+  sudo bash $DIR/install.sh --reindex     rebuild Edgewit from the stream
+  cd $DIR && sudo docker compose logs -f  follow the logs
+
+Settings are in $DIR/.env. Local changes to the compose file belong in
+$DIR/docker-compose.override.yml, which an upgrade does not replace.
+SUMMARY
+}
+
+require_install() {
+  [ -f "$DIR/docker-compose.yml" ] || die "No install in $DIR."
+}
+
+do_install() {
+  check_system
+  ensure_docker
+  resolve_version
+  say "Installing Ruuvi Home Lite $VERSION into $DIR"
+  check_disk
+  fetch_files
+  configure
+  start
+  wait_healthy
+  summary
+}
+
+do_status() {
+  require_install
+  compose ps
+  health || echo "The app does not answer on port 3000."
+  echo
+}
+
+do_reindex() {
+  require_install
+  confirm "Delete Edgewit's indices and replay the whole stream?" || exit 0
+  compose stop ruuvi-app
+  compose run --rm --no-deps ruuvi-app node cli/reindex.js
+  compose start ruuvi-app
+  say "The app is replaying the stream; --status shows the progress."
+}
+
+do_uninstall() {
+  require_install
+  if [ "$PURGE" = 1 ]; then
+    confirm "Delete ALL readings, sensor names, passwords and $DIR? This cannot be undone." || exit 0
+    compose down --volumes --remove-orphans
+    rm -rf "$DIR"
+    say "Removed Ruuvi Home Lite and all of its data."
+  else
+    compose down --remove-orphans
+    say "Stopped and removed the containers. Data volumes and $DIR are kept; run install.sh again to start."
+  fi
+}
+
+main() {
+  parse_args "$@"
+  case "$ACTION" in
+    install) do_install ;;
+    status) do_status ;;
+    reindex) do_reindex ;;
+    uninstall) do_uninstall ;;
+  esac
+}
+
+# Everything runs from here, so a download cut short runs nothing.
+main "$@"

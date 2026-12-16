@@ -1,0 +1,9 @@
+# Builds the app image from this checkout instead of pulling it:
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up --build -d
+# (`make up-local`).
+services:
+  ruuvi-app:
+    image: ruuvi-home-lite:local
+    build:
+      context: .
+      dockerfile: Dockerfile

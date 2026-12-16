@@ -38,15 +38,15 @@ A self-hosted dashboard for RuuviTag sensors behind a Ruuvi Gateway. Every gatew
 
 ## 🚀 Quick Start
 
+On a Raspberry Pi 5 with 64-bit Raspberry Pi OS and an SSD:
+
 ```bash
-git clone https://github.com/viljami/ruuvi-home-lite.git
-cd ruuvi-home-lite
-make up       # first run creates .env and secrets/ with random passwords
+curl -fsSL https://raw.githubusercontent.com/viljami/ruuvi-home-lite/main/install.sh | sudo bash
 ```
 
-Then point the Ruuvi Gateway's MQTT settings at the host, port 1883, user
-`gateway`, password `NATS_GATEWAY_PASS` from `.env`. See the README for the
-full gateway settings, retention and disk use.
+The installer sets up Docker, passwords and the published images, starts
+everything and prints the settings to type into the Ruuvi Gateway. See the
+README for upgrades, retention, disk use and the manual install from a clone.
 
 ## 🌐 Access Options
 

@@ -4,15 +4,18 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-random() { openssl rand -hex 24; }
+# 48 hex characters; od is the fallback where openssl is not installed.
+random() { openssl rand -hex 24 2>/dev/null || od -An -N24 -tx1 /dev/urandom | tr -d " \n"; }
 
 mkdir -p secrets
 chmod 700 secrets
 if [ ! -f secrets/edgewit_token ]; then
   random > secrets/edgewit_token
-  chmod 600 secrets/edgewit_token
   echo "Created secrets/edgewit_token"
 fi
+# Edgewit and the app read the token as their own non-root users, so the
+# file is world-readable; the 700 directory keeps other host users out.
+chmod 644 secrets/edgewit_token
 
 if [ ! -f .env ]; then
   umask 077

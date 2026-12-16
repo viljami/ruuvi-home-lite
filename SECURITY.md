@@ -23,15 +23,18 @@ If you discover a security vulnerability in Ruuvi Home Lite, please report it re
 
 ### Password Security
 
-- **Random secrets**: `make setup` generates 48-character hex passwords and
-  the Edgewit token with `openssl rand`.
-- **Secure storage**: `.env` and `secrets/` are created user-only (600/700)
-  and are git-ignored.
+- **Random secrets**: the installer (`scripts/setup.sh`, also run by
+  `make setup`) generates 48-character hex passwords and the Edgewit token
+  from the system's random source.
+- **Secure storage**: `.env` is 600 and `secrets/` is 700, and both are
+  git-ignored. The token file inside is 644 because Edgewit and the app read
+  it as their own non-root users; the directory keeps other host users out.
 - **No hardcoded credentials**: secrets come from the environment or from
   `*_FILE` paths at runtime. Test values are obviously fake (`test-token`,
   `changeme`).
-- **Rotation**: delete the value from `.env` or `secrets/`, run `make setup`,
-  then restart and update the gateway's MQTT password.
+- **Rotation**: delete the value from `.env` or `secrets/`, run the installer
+  again (or `make setup` and `make up`), then update the gateway's MQTT
+  password.
 
 ### Network Security
 
@@ -67,11 +70,11 @@ If you discover a security vulnerability in Ruuvi Home Lite, please report it re
 
 #### Required Security Measures
 
-1. **Unique credentials**: run `make setup` on each install. Never reuse
+1. **Unique credentials**: every install generates its own. Never reuse
    `.env` between installs.
 2. **File permissions**: keep `.env` at 600 and `secrets/` at 700.
-3. **Regular updates**: keep dependencies and images updated (`npm audit`,
-   `docker compose pull`).
+3. **Regular updates**: run the installer again to move to the newest
+   release; keep dependencies updated (`npm audit`).
 4. **Network isolation**: deploy on an isolated or trusted network segment.
 
 #### Recommended Security Measures

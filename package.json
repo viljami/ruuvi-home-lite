@@ -21,7 +21,7 @@
     "dev:backend": "npm run dev --workspace=@ruuvi-home/backend",
     "test": "npm run test --workspaces",
     "test:unit": "npm run test --workspaces",
-    "type-check": "npm run type-check --workspaces",
+    "type-check": "npm run type-check --workspaces --if-present",
     "clean": "npm run clean --workspaces --if-present && rm -rf node_modules/.cache && rm -rf .tsbuildinfo",
     "clean:full": "npm run clean && rm -rf node_modules && rm -rf packages/*/node_modules",
     "format": "prettier --write \"packages/**/*.{ts,js,json}\"",
