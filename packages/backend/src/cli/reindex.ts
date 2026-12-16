@@ -9,9 +9,7 @@ import { prepareReindex } from "../reindex.js";
 
 async function main(): Promise<void> {
   const config = loadPipelineConfig();
-  const store = new EdgewitStore(new EdgewitClient(config.edgewit), {
-    readingsPrefix: config.edgewit.readingsPrefix,
-  });
+  const store = new EdgewitStore(new EdgewitClient(config.edgewit), config.edgewit);
   const connection = await connectNats(config.nats, "ruuvi-home-reindex");
   try {
     const result = await prepareReindex(connection, config.nats, store);

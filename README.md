@@ -37,7 +37,7 @@ Ruuvi Gateway --MQTT--> NATS (MQTT listener, port 1883)
   the stream (`make reindex`).
 - **Every reading is stored.** There is no sampling. The dashboard asks Edgewit
   for aggregates (average, minimum, maximum) at a bucket size that fits the
-  time range on screen.
+  time range on screen (see [Dashboard views](#dashboard-views)).
 - **Nothing acknowledged is lost.** The backend acks a stream message only
   after Edgewit has stored its reading. Each reading has a deterministic id
   (`<tag>-<timestamp>-<measurementSequence>`), so a redelivery or a replay
@@ -86,7 +86,7 @@ Gaps can be counted from each tag's `measurementSequence`.
 | Store | Default | How it expires |
 | --- | --- | --- |
 | JetStream stream `RUUVI` | 3 years (`JETSTREAM_MAX_AGE_DAYS=1095`) | NATS drops messages older than `max_age`. With `JETSTREAM_MAX_BYTES`, the oldest messages go first when the stream is full. |
-| Edgewit readings | 36 months (`RETENTION_MONTHS=36`) | Readings go into one index per UTC month, `ruuvi-readings-YYYY.MM`. A daily job deletes the months that fell out of the window. |
+| Edgewit readings and rollups | 36 months (`RETENTION_MONTHS=36`) | Readings go into one index per UTC month, `ruuvi-readings-YYYY.MM`, and hourly rollups into `ruuvi-hourly-YYYY.MM`. A daily job deletes the months that fell out of the window. |
 
 OpenSearch does this with Index State Management: a policy deletes an index
 once it reaches a set age, usually with rollover and aliases. Edgewit has no
@@ -94,16 +94,37 @@ ISM, rollover, aliases or `_delete_by_query` yet, so the backend deletes whole
 monthly indices itself. A replay skips readings older than the retention
 window instead of creating months that would be deleted again.
 
+## Dashboard views
+
+| View | Bucket | Points per sensor | Reads |
+| --- | --- | --- | --- |
+| Hour | 1 minute | 60 | every reading |
+| Day | 15 minutes | 96 | every reading |
+| Week | 1 hour | 168 | hourly rollups |
+| Month | 6 hours | 120 | hourly rollups |
+| Year | 1 day | 365 | hourly rollups |
+
+Each point shows the average, minimum and maximum of the readings in its
+bucket. A day holds about 1.35 million readings for 20 tags, and Edgewit
+aggregates about 7 to 8 million readings per second, so the long views read
+hourly rollups instead (`ruuvi-hourly-YYYY.MM`): one document per sensor per
+hour with the count, sum, minimum and maximum of temperature and humidity.
+The backend rolls up the hours that got new readings every 10 seconds, and at
+startup it compares readings and rollups hour by hour, so a crash or a replay
+leaves no stale hour. Averages from rollups are weighted by the readings in
+each hour, so they equal the averages of the readings.
+
 ## Rebuild Edgewit from the stream
 
 ```bash
 make reindex
 ```
 
-This stops the app, deletes every readings index and the stream's ingest
-consumer, and starts the app again. The app then creates the consumer from the
-first message and writes every reading back. Sensor names are kept. Progress
-shows in `GET /api/health` as `ingest.consumerPending`.
+This stops the app, deletes every readings and rollup index and the stream's
+ingest consumer, and starts the app again. The app then creates the consumer
+from the first message, writes every reading back and rolls them up. Sensor
+names are kept. Progress shows in `GET /api/health` as
+`ingest.consumerPending` and `rollupPendingHours`.
 
 ## Disk use
 
@@ -165,7 +186,7 @@ make dev                # watch mode
 
 | Package | Contents |
 | --- | --- |
-| `packages/backend` | NATS ingester, Edgewit queries, retention job, WebSocket and HTTP server, `reindex` CLI |
+| `packages/backend` | NATS ingester, Edgewit queries, hourly rollups, retention job, WebSocket and HTTP server, `reindex` CLI |
 | `packages/frontend` | Dashboard: custom elements and a canvas chart |
 | `packages/shared` | Types for sensor data and WebSocket messages |
 

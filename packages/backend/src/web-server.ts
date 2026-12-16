@@ -363,8 +363,8 @@ export class WebServer extends EventEmitter {
 
       const aggregatedData = rows.map(toAggregatedSensorData);
 
-      // Limit response size
-      const maxRows = 1000;
+      // Limit response size: the year view of 20 sensors is 7,300 rows.
+      const maxRows = 10_000;
       const limitedRows = aggregatedData.slice(0, maxRows);
 
       const response: HistoricalDataMessage = {

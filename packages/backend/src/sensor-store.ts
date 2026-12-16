@@ -36,29 +36,26 @@ export const TIME_RANGE_HOURS: Record<TimeRange, number> = {
   year: 8760,
 };
 
-// Bucket width the dashboard draws for each range, in seconds.
+// Bucket width the dashboard draws for each range, in seconds: 60 to 365
+// points per sensor. Every reading is stored, so each bucket aggregates
+// many readings.
 export const BUCKET_SECONDS: Record<TimeRange, number> = {
-  hour: 300,
-  day: 3600,
-  week: 21600,
-  month: 86400,
-  year: 2592000,
+  hour: 60,
+  day: 900,
+  week: 3600,
+  month: 21600,
+  year: 86400,
 };
 
 export const rangeSeconds = (range: TimeRange): number =>
   TIME_RANGE_HOURS[range] * 3600;
 
 // Start (epoch seconds) of the bucket before the one that holds `now`.
-// Fixed buckets align to the epoch, as in Edgewit's `fixed_interval`; the
-// year view uses calendar months (UTC).
+// Buckets align to the epoch, as in Edgewit's `fixed_interval`.
 export function previousBucketStart(
   range: TimeRange,
   nowSeconds: number,
 ): number {
-  if (range === "year") {
-    const now = new Date(nowSeconds * 1000);
-    return Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1) / 1000;
-  }
   const size = BUCKET_SECONDS[range];
   return Math.floor(nowSeconds / size) * size - size;
 }

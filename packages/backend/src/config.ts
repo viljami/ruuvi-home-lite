@@ -11,6 +11,7 @@ export interface PipelineConfig {
     username: string;
     token: string | null;
     readingsPrefix: string;
+    hourlyPrefix: string;
     retentionMonths: number;
   };
   nats: {
@@ -64,12 +65,25 @@ export function loadPipelineConfig(env: Env = process.env): PipelineConfig {
   if (!/^[-\w]+$/.test(namesBucket)) {
     throw new ConfigError("NATS_NAMES_BUCKET may hold only letters, digits, - and _");
   }
+  const readingsPrefix = env.EDGEWIT_READINGS_PREFIX ?? DEFAULT_READINGS_PREFIX;
+  const hourlyPrefix = env.EDGEWIT_HOURLY_PREFIX ?? "ruuvi-hourly";
+  if (
+    hourlyPrefix.startsWith(`${readingsPrefix}-`) ||
+    readingsPrefix.startsWith(`${hourlyPrefix}-`) ||
+    hourlyPrefix === readingsPrefix
+  ) {
+    // Each is searched as `<prefix>-*`; neither may match the other.
+    throw new ConfigError(
+      "EDGEWIT_HOURLY_PREFIX and EDGEWIT_READINGS_PREFIX must not overlap",
+    );
+  }
   return {
     edgewit: {
       url: env.EDGEWIT_URL ?? "http://localhost:9200",
       username: env.EDGEWIT_USERNAME ?? "edgewit",
       token: secret(env, "EDGEWIT_TOKEN"),
-      readingsPrefix: env.EDGEWIT_READINGS_PREFIX ?? DEFAULT_READINGS_PREFIX,
+      readingsPrefix,
+      hourlyPrefix,
       retentionMonths: integer(env, "RETENTION_MONTHS", 36, 1),
     },
     nats: {

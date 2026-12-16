@@ -55,10 +55,11 @@ describe("BucketPublisher", () => {
 describe("previousBucketStart", () => {
   const at = (iso: string) => Date.parse(iso) / 1000;
   it.each([
-    ["hour", "2026-12-16T09:53:20Z", "2026-12-16T09:45:00Z"],
-    ["day", "2026-12-16T09:53:20Z", "2026-12-16T08:00:00Z"],
-    ["month", "2026-12-16T09:53:20Z", "2026-12-15T00:00:00Z"],
-    ["year", "2026-01-16T09:53:20Z", "2025-12-01T00:00:00Z"],
+    ["hour", "2026-12-16T09:53:20Z", "2026-12-16T09:52:00Z"],
+    ["day", "2026-12-16T09:53:20Z", "2026-12-16T09:30:00Z"],
+    ["week", "2026-12-16T09:53:20Z", "2026-12-16T08:00:00Z"],
+    ["month", "2026-12-16T09:53:20Z", "2026-12-16T00:00:00Z"],
+    ["year", "2026-01-16T09:53:20Z", "2026-01-15T00:00:00Z"],
   ] as const)("%s at %s starts at %s", (range, now, expected) => {
     expect(previousBucketStart(range, at(now))).toBe(at(expected));
   });

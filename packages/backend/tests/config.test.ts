@@ -29,6 +29,7 @@ describe("loadPipelineConfig", () => {
     ["JETSTREAM_MAX_AGE_DAYS", "1.5"],
     ["INGEST_BATCH_SIZE", "0"],
     ["NATS_NAMES_BUCKET", "sensor.names"],
+    ["EDGEWIT_HOURLY_PREFIX", "ruuvi-readings-hourly"],
   ])("rejects %s=%s", (name, value) => {
     expect(() => loadPipelineConfig({ [name]: value })).toThrow(ConfigError);
   });
