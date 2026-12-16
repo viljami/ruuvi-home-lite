@@ -5,6 +5,7 @@ import {
   topicParts,
 } from "../src/gateway-message.js";
 import {
+  GATEWAY_MAC,
   MQTT_TOPIC,
   NATS_SUBJECT,
   gatewayPayload,
@@ -32,6 +33,17 @@ describe("parseGatewayMessage", () => {
         accelerationY: -64,
         accelerationZ: 988,
       },
+    });
+  });
+
+  it.each([
+    ["MQTT topic", `ruuvi/${GATEWAY_MAC}/gw_status`],
+    ["NATS subject", `ruuvi.${GATEWAY_MAC}.gw_status`],
+  ])("recognises the gateway's status message on a %s", (_name, topic) => {
+    const payload = Buffer.from('{"state": "online"}');
+    expect(parseGatewayMessage(topic, payload, 0)).toEqual({
+      ok: false,
+      reason: "gateway-status",
     });
   });
 

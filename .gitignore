@@ -19,14 +19,6 @@ build/
 *.env
 *.env.backup
 
-# Database files
-*.db
-*.sqlite
-*.sqlite3
-*.db-shm
-*.db-wal
-test-*.db*
-
 # Certificates and keys
 *.key
 *.crt
@@ -42,13 +34,6 @@ logs/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
-
-# PM2 files
-.pm2/
-pids/
-*.pid
-*.seed
-*.pid.lock
 
 # Runtime data
 .nyc_output
@@ -75,8 +60,6 @@ Thumbs.db
 temp/
 tmp/
 *_backup_*
-ruuvi_config_*.tar.gz
-ruuvi_*.db.gz
 
 # Test artifacts and temporary files
 test-*
@@ -87,6 +70,5 @@ coverage/
 
 # Package lock files (keep package-lock.json for consistency)
 yarn.lock
-# Ruuvi on NATS + Edgewit secrets (scripts/edgewit-setup.sh)
-.env.edgewit
+# Secrets written by scripts/setup.sh
 secrets/

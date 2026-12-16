@@ -13,73 +13,87 @@ If you discover a security vulnerability in Ruuvi Home Lite, please report it re
 
 ### Authentication & Authorization
 
-- **MQTT Authentication**: Strong password-based authentication for MQTT broker
-- **TLS Encryption**: All MQTT communication encrypted with TLS 1.2+
-- **Self-signed Certificates**: Generated during setup for local network use
-- **Access Control Lists**: MQTT topics restricted by user permissions
+- **NATS users**: the Ruuvi Gateway signs in as `gateway` and may only publish
+  `ruuvi.>` over MQTT. The backend signs in as `backend` and may only use the
+  JetStream API and the `ruuvi_sensor_names` bucket
+  (`deploy/nats/nats.conf`).
+- **Edgewit token**: Edgewit requires a token on every request. The backend
+  reads it from `secrets/edgewit_token`. Edgewit publishes no port.
+- **Admin password**: renaming sensors in the dashboard needs `ADMIN_PASSWORD`.
 
 ### Password Security
 
-- **Strong Password Generation**: 16-character random passwords with mixed case and numbers
-- **Secure Storage**: Passwords stored in `.env` file with 600 permissions (user-only access)
-- **No Hardcoded Credentials**: All sensitive values loaded from environment variables
-- **Password Rotation**: Manual password rotation supported via setup script
+- **Random secrets**: `make setup` generates 48-character hex passwords and
+  the Edgewit token with `openssl rand`.
+- **Secure storage**: `.env` and `secrets/` are created user-only (600/700)
+  and are git-ignored.
+- **No hardcoded credentials**: secrets come from the environment or from
+  `*_FILE` paths at runtime. Test values are obviously fake (`test-token`,
+  `changeme`).
+- **Rotation**: delete the value from `.env` or `secrets/`, run `make setup`,
+  then restart and update the gateway's MQTT password.
 
 ### Network Security
 
-- **HTTPS Only**: Web interface served over HTTPS with TLS certificates
-- **Local Network Only**: Designed for local network deployment, not internet-facing
-- **Port Security**: Minimal port exposure (MQTT 8883, HTTPS 3000)
-- **Certificate Validation**: Self-signed certificates for local development
+- **Local network only**: designed for a trusted LAN, never internet-facing.
+- **Open ports**: MQTT 1883 for the gateway and the dashboard on 3000. NATS
+  client and monitoring ports and Edgewit stay on the Docker network.
+- **MQTT encryption**: plain MQTT by default. The gateway supports MQTT over
+  TLS. To use it, add a `tls` block to the NATS `mqtt` listener (see the
+  comment in `deploy/nats/nats.conf`).
+- **HTTPS**: optional, with `web-server.crt` and `web-server.key` in the app's
+  `web_certs` volume, or through the Nginx configuration in `nginx/`.
 
 ### Data Privacy
 
-- **Minimal Data Exposure**: API only exposes temperature and humidity via WebSocket
-- **Local Storage**: All sensor data stored locally in SQLite database
-- **No Cloud Dependencies**: System operates entirely offline
-- **Data Retention**: User controls data retention through local database management
+- **Minimal data exposure**: the WebSocket API exposes sensor readings and
+  names only.
+- **Local storage**: readings stay on this machine, in the JetStream stream
+  and in Edgewit.
+- **No cloud dependencies**: the system runs entirely offline.
+- **Data retention**: 3 years by default in both stores (`RETENTION_MONTHS`,
+  `JETSTREAM_MAX_AGE_DAYS`).
 
 ## Security Considerations
 
 ### Known Limitations
 
-- **Self-signed Certificates**: Certificates generated during setup are self-signed
-- **Local Network Trust**: System assumes trusted local network environment
-- **No User Management**: Single-user system with MQTT-level authentication only
-- **Certificate Expiry**: Generated certificates valid for 10 years, manual renewal required
+- **Unencrypted MQTT by default**: the gateway's password and readings cross
+  the LAN in clear text unless MQTT over TLS is set up.
+- **Local network trust**: the system assumes a trusted local network.
+- **No user management**: a single admin password for renaming sensors.
 
 ### Production Deployment
 
 #### Required Security Measures
 
-1. **Change Default Credentials**: Run setup script to generate unique passwords
-2. **Secure File Permissions**: Ensure `.env` file has 600 permissions
-3. **Regular Updates**: Keep dependencies updated via `npm audit`
-4. **Network Isolation**: Deploy on isolated/trusted network segments
-5. **Certificate Management**: Monitor certificate expiry and renew as needed
+1. **Unique credentials**: run `make setup` on each install. Never reuse
+   `.env` between installs.
+2. **File permissions**: keep `.env` at 600 and `secrets/` at 700.
+3. **Regular updates**: keep dependencies and images updated (`npm audit`,
+   `docker compose pull`).
+4. **Network isolation**: deploy on an isolated or trusted network segment.
 
 #### Recommended Security Measures
 
-1. **Firewall Configuration**: Restrict access to MQTT (8883) and HTTPS (3000) ports
-2. **Log Monitoring**: Monitor PM2 logs for unusual activity
-3. **Database Backup**: Regular SQLite database backups with encryption
-4. **System Updates**: Keep underlying OS and Node.js runtime updated
-5. **Access Logging**: Monitor MQTT broker access logs
+1. **Firewall**: allow MQTT (1883) only from the gateway, and the dashboard
+   (3000) only from the LAN.
+2. **Log monitoring**: watch `make logs` for rejected or dropped messages.
+3. **System updates**: keep the OS, Docker and the images updated.
 
 ### Environment Variables
 
 Never commit the following files to version control:
-- `.env` - Contains MQTT passwords and configuration
-- `*.key` - Private keys for TLS certificates
-- `*.db` - SQLite database files with sensor data
-- `logs/` - Application logs may contain sensitive information
+- `.env`: NATS passwords and settings
+- `secrets/`: the Edgewit token
+- `*.key`: private keys for TLS certificates
+- `logs/`: logs may contain sensitive information
 
 ### Dependencies
 
-This project uses minimal dependencies to reduce attack surface:
-- `mqtt` - MQTT client library
-- `sqlite3` - Database interface
-- `ws` - WebSocket implementation
+This project uses few runtime dependencies to keep the attack surface small:
+- `@nats-io/transport-node`, `@nats-io/jetstream`, `@nats-io/kv`: NATS client
+- `ws`: WebSocket server
 
 Run `npm audit` regularly to check for known vulnerabilities in dependencies.
 
@@ -89,15 +103,16 @@ Run `npm audit` regularly to check for known vulnerabilities in dependencies.
 
 - **Local Processing**: All data processed locally, no third-party data sharing
 - **User Control**: Users have full control over their sensor data
-- **Data Portability**: SQLite database can be exported in standard format
-- **Right to Erasure**: Users can delete database to remove all collected data
+- **Data Portability**: Edgewit answers the OpenSearch search API, and the
+  stream can be read with any NATS client
+- **Right to Erasure**: `make down` and removing the `nats_data` and
+  `edgewit_data` volumes deletes all collected data
 
 ### Data Minimization
 
-- Only essential sensor data (temperature, humidity, timestamp, MAC) exposed via API
-- Additional sensor data (pressure, battery, acceleration) stored but not exposed
-- No personal information collected beyond sensor MAC addresses
-- Configurable data retention through database management
+- Sensor readings and MAC addresses only; no personal information
+- Configurable retention in both stores (`RETENTION_MONTHS`,
+  `JETSTREAM_MAX_AGE_DAYS`)
 
 ## Security Updates
 

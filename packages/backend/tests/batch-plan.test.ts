@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { decisionFor, planBatch } from "../src/ingest/batch-plan.js";
-import { Sampler } from "../src/ingest/sampler.js";
 import { NATS_SUBJECT, gatewayPayload } from "./fixtures/gateway.js";
 
 const NOW = 1797345678;
-const message = (ts: number, storedAt: number = NOW, data?: Uint8Array) => ({
-  subject: NATS_SUBJECT,
+const OLDEST_KEPT = NOW - 30 * 86400;
+const message = (
+  ts: number,
+  storedAt: number = NOW,
+  data?: Uint8Array,
+  subject: string = NATS_SUBJECT,
+) => ({
+  subject,
   data: data ?? gatewayPayload(ts),
   storedAtSeconds: storedAt,
 });
@@ -15,17 +20,18 @@ describe("planBatch", () => {
     const plan = planBatch(
       [
         message(NOW),
-        message(NOW + 3),
+        message(NOW + 1), // every event is kept, no sampling
         message(NOW, NOW, Buffer.from("x")),
         message(NOW - 7200),
+        message(NOW, NOW, Buffer.from('{"state": "online"}'), "ruuvi.gw.gw_status"),
       ],
-      new Sampler(10),
+      OLDEST_KEPT,
     );
-    expect(plan.writes.map((w) => w.message)).toEqual([0]);
+    expect(plan.writes.map((w) => w.message)).toEqual([0, 1]);
     expect(plan.decided).toEqual([
-      { message: 1, decision: "ack", reason: "sampled out" },
       { message: 2, decision: "term", reason: "bad-json" },
       { message: 3, decision: "term", reason: "invalid clock-skew" },
+      { message: 4, decision: "ack", reason: "gateway-status" },
     ]);
   });
 
@@ -33,9 +39,18 @@ describe("planBatch", () => {
     const storedHoursAgo = NOW - 6 * 3600;
     const plan = planBatch(
       [message(storedHoursAgo, storedHoursAgo)],
-      new Sampler(0),
+      OLDEST_KEPT,
     );
     expect(plan.writes).toHaveLength(1);
+  });
+
+  it("skips readings older than the retention window on replay", () => {
+    const old = OLDEST_KEPT - 1;
+    const plan = planBatch([message(old, old)], OLDEST_KEPT);
+    expect(plan.writes).toEqual([]);
+    expect(plan.decided).toEqual([
+      { message: 0, decision: "ack", reason: "past retention" },
+    ]);
   });
 });
 

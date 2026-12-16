@@ -1,5 +1,5 @@
 import type { SensorName } from "@ruuvi-home/shared";
-import type { SensorStore } from "./sensor-store.js";
+import type { SensorNameStore } from "./sensor-store.js";
 
 export interface AdminAuthResult {
   success: boolean;
@@ -15,12 +15,12 @@ export interface SensorNameOperation {
 }
 
 export class SensorService {
-  private database: SensorStore;
+  private names: SensorNameStore;
   private adminSessions: Map<string, number> = new Map(); // token -> expiry timestamp
   private readonly SESSION_DURATION = 24 * 60 * 60; // 24 hours in seconds
 
-  constructor(database: SensorStore) {
-    this.database = database;
+  constructor(names: SensorNameStore) {
+    this.names = names;
     this.cleanupExpiredSessions();
 
     // Clean up expired sessions every hour
@@ -113,7 +113,7 @@ export class SensorService {
 
   async getSensorNames(): Promise<SensorName[]> {
     try {
-      return await this.database.getSensorNames();
+      return await this.names.getSensorNames();
     } catch (error) {
       console.error("SensorService: Error getting sensor names:", error);
       throw new Error("Failed to retrieve sensor names");
@@ -171,7 +171,7 @@ export class SensorService {
     }
 
     try {
-      await this.database.setSensorName(sanitizedMac, sanitizedName);
+      await this.names.setSensorName(sanitizedMac, sanitizedName);
       // No need to log successful name setting
 
       return {
@@ -218,7 +218,7 @@ export class SensorService {
     }
 
     try {
-      await this.database.deleteSensorName(sanitizedMac);
+      await this.names.deleteSensorName(sanitizedMac);
       // No need to log successful name deletion
 
       return {

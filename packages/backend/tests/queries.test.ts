@@ -3,7 +3,6 @@ import {
   aggregatedQuery,
   parseAggregated,
   parseNewestReading,
-  setSensorNameUpdate,
 } from "../src/edgewit/queries.js";
 
 describe("aggregatedQuery", () => {
@@ -136,19 +135,5 @@ describe("parseNewestReading", () => {
 
   it("returns null when the sensor has no documents", () => {
     expect(parseNewestReading({ hits: { hits: [] } }, 0)).toBeNull();
-  });
-});
-
-describe("setSensorNameUpdate", () => {
-  it("keeps createdAt by only setting it on insert", () => {
-    expect(setSensorNameUpdate("aa", "Sauna", 5)).toEqual({
-      doc: { customName: "Sauna", updatedAt: 5 },
-      upsert: {
-        sensorMac: "aa",
-        customName: "Sauna",
-        createdAt: 5,
-        updatedAt: 5,
-      },
-    });
   });
 });

@@ -5,17 +5,12 @@ import { tmpdir } from "os";
 import { ConfigError, loadPipelineConfig } from "../src/config.js";
 
 describe("loadPipelineConfig", () => {
-  it("keeps existing installs on SQLite until STORAGE=edgewit", () => {
-    expect(loadPipelineConfig({}).storage).toBe("sqlite");
-    expect(loadPipelineConfig({ STORAGE: "edgewit" }).storage).toBe("edgewit");
-  });
-
-  it("defaults to 3-year retention in both stores and 10 s sampling", () => {
+  it("defaults to 3-year retention in both stores", () => {
     const config = loadPipelineConfig({});
     expect(config.edgewit.retentionMonths).toBe(36);
     expect(config.nats.maxAgeDays).toBe(1095);
     expect(config.nats.subjects).toEqual(["ruuvi.>"]);
-    expect(config.ingest.sampleSeconds).toBe(10);
+    expect(config.nats.namesBucket).toBe("ruuvi_sensor_names");
     expect(config.edgewit.token).toBeNull();
   });
 
@@ -30,11 +25,10 @@ describe("loadPipelineConfig", () => {
   });
 
   it.each([
-    ["SAMPLE_SECONDS", "-1"],
     ["RETENTION_MONTHS", "0"],
     ["JETSTREAM_MAX_AGE_DAYS", "1.5"],
-    ["STORAGE", "postgres"],
-    ["EDGEWIT_SENSOR_NAMES_INDEX", "ruuvi-readings-names"],
+    ["INGEST_BATCH_SIZE", "0"],
+    ["NATS_NAMES_BUCKET", "sensor.names"],
   ])("rejects %s=%s", (name, value) => {
     expect(() => loadPipelineConfig({ [name]: value })).toThrow(ConfigError);
   });

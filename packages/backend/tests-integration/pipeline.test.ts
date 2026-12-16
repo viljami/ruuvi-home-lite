@@ -1,15 +1,19 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import mqtt from "mqtt";
-import { connect } from "@nats-io/transport-node";
+import type { NatsConnection } from "@nats-io/transport-node";
 import { jetstreamManager } from "@nats-io/jetstream";
 import { loadPipelineConfig } from "../src/config.js";
 import { EdgewitClient } from "../src/edgewit/client.js";
 import { EdgewitStore } from "../src/edgewit/edgewit-store.js";
 import { NatsIngester } from "../src/ingest/nats-ingester.js";
+import { connectNats } from "../src/nats-connection.js";
+import { prepareReindex } from "../src/reindex.js";
+import { openSensorNames } from "../src/sensor-names.js";
 import { gatewayPayload } from "../tests/fixtures/gateway.js";
 
-// Gateway -> NATS MQTT -> JetStream -> ingester -> Edgewit -> store queries.
-// Needs: NATS_URL, NATS_USER/NATS_PASS (ingest user), MQTT_URL,
+// Gateway -> NATS MQTT -> JetStream -> ingester -> Edgewit -> store queries,
+// sensor names in NATS KV, and a rebuild of Edgewit by replaying the stream.
+// Needs: NATS_URL, NATS_USER/NATS_PASS (backend user), MQTT_URL,
 // MQTT_USER/MQTT_PASS (gateway user), EDGEWIT_URL, EDGEWIT_TOKEN.
 
 const env = process.env;
@@ -23,19 +27,18 @@ run("pipeline against real NATS and Edgewit", () => {
   const config = loadPipelineConfig({
     ...env,
     EDGEWIT_READINGS_PREFIX: prefix,
-    EDGEWIT_SENSOR_NAMES_INDEX: `${prefix.replace("readings", "names")}`,
-    SAMPLE_SECONDS: "10",
   });
   const client = new EdgewitClient(config.edgewit);
-  const store = new EdgewitStore(client, {
-    readingsPrefix: prefix,
-    sensorNamesIndex: `${prefix.replace("readings", "names")}`,
-  });
+  const store = new EdgewitStore(client, { readingsPrefix: prefix });
   const now = Math.floor(Date.now() / 1000);
+  const statusTopic = `ruuvi/${GATEWAY}/gw_status`;
+  let connection: NatsConnection;
   let gateway: mqtt.MqttClient;
   let ingester: NatsIngester;
 
-  const publish = (tag: string, ts: number, qos: 0 | 1 = 1) =>
+  // The Ruuvi Gateway publishes readings with QoS 0 (its firmware has no
+  // QoS setting), uses a clean session, and keeps a retained status.
+  const publish = (tag: string, ts: number, qos: 0 | 1 = 0) =>
     gateway.publishAsync(
       `ruuvi/${GATEWAY}/${tag.toUpperCase()}`,
       Buffer.from(gatewayPayload(ts)),
@@ -58,49 +61,51 @@ run("pipeline against real NATS and Edgewit", () => {
   };
 
   const startIngester = async () => {
-    ingester = new NatsIngester(config, store);
+    ingester = new NatsIngester(connection, config, store);
     await ingester.start();
   };
 
   beforeAll(async () => {
+    connection = await connectNats(config.nats, "it-backend");
     // Fresh stream so earlier runs do not replay into this one.
-    const nc = await connect({
-      servers: config.nats.servers,
-      user: config.nats.user!,
-      pass: config.nats.pass!,
-    });
-    await (await jetstreamManager(nc)).streams
+    await (await jetstreamManager(connection)).streams
       .delete(config.nats.stream)
       .catch(() => false);
-    await nc.close();
 
     await store.ensureIndices();
     gateway = await mqtt.connectAsync(env.MQTT_URL!, {
       username: env.MQTT_USER!,
       password: env.MQTT_PASS!,
       clientId: "it-gateway",
+      clean: true,
+      will: { topic: statusTopic, payload: Buffer.from('{"state": "offline"}'), qos: 1, retain: true },
     });
     await startIngester();
   });
 
   afterAll(async () => {
     await ingester?.stop();
+    await gateway?.publishAsync(statusTopic, "", { retain: true }); // clear it
     await gateway?.endAsync();
-    await client.send(
-      "DELETE",
-      `/${prefix}-*,${prefix.replace("readings", "names")}`,
-    );
+    await connection?.close();
+    await client.send("DELETE", `/${prefix}-*`);
   });
 
-  it("stores sampled readings exactly once, QoS 0 and 1", async () => {
-    // Tag A every 5 s: 10 s sampling keeps -40, -30, -20, -10.
+  it("stores every reading exactly once and skips gateway status", async () => {
+    await gateway.publishAsync(statusTopic, '{"state": "online"}', {
+      qos: 0,
+      retain: true,
+    });
+    // Tag A every 5 s: all 7 are kept, no sampling.
     for (const offset of [40, 35, 30, 25, 20, 15, 10]) {
       await publish(TAG_A, now - offset);
     }
-    await publish(TAG_A, now - 40); // the same advert from a second gateway
-    await publish(TAG_B, now - 5, 0);
-    await waitForCount(5);
+    await publish(TAG_A, now - 40, 1); // the same advert from a second gateway
+    await publish(TAG_B, now - 5);
+    await waitForCount(8);
     expect(ingester.stats.duplicates).toBeGreaterThanOrEqual(1);
+    expect(ingester.stats.skipped).toBeGreaterThanOrEqual(1);
+    expect(ingester.stats.terminated).toBe(0);
   });
 
   it("serves the dashboard queries", async () => {
@@ -111,25 +116,28 @@ run("pipeline against real NATS and Edgewit", () => {
     ]);
     const hour = await store.getAggregatedHistoricalData("hour");
     const total = hour.reduce((sum, row) => sum + row.dataPoints, 0);
-    expect(total).toBe(5);
+    expect(total).toBe(8);
     expect(hour[0]!.avgTemperature).toBe(23.36);
 
     // The open and previous bucket only, for live chart updates.
     const recent = await store.getRecentBuckets("hour");
-    expect(recent.reduce((sum, row) => sum + row.dataPoints, 0)).toBe(5);
+    expect(recent.reduce((sum, row) => sum + row.dataPoints, 0)).toBe(8);
     expect(recent.every((row) => row.timestamp >= now - 600)).toBe(true);
   });
 
-  it("keeps sensor names", async () => {
-    await store.setSensorName(TAG_A, "Sauna");
-    await store.setSensorName(TAG_A, "Living room");
-    const names = await store.getSensorNames();
-    expect(names).toMatchObject([
-      { sensorMac: TAG_A, customName: "Living room" },
-    ]);
-    expect(names[0]!.createdAt).toBeLessThanOrEqual(names[0]!.updatedAt);
-    await store.deleteSensorName(TAG_A);
-    expect(await store.getSensorNames()).toEqual([]);
+  it("keeps sensor names in the NATS key-value bucket", async () => {
+    const names = await openSensorNames(connection, config.nats.namesBucket);
+    await names.setSensorName(TAG_A, "Sauna");
+    await names.setSensorName(TAG_A, "Living room");
+    const mine = (await names.getSensorNames()).filter(
+      (n) => n.sensorMac === TAG_A,
+    );
+    expect(mine).toMatchObject([{ customName: "Living room" }]);
+    expect(mine[0]!.createdAt).toBeLessThanOrEqual(mine[0]!.updatedAt);
+    await names.deleteSensorName(TAG_A);
+    expect(
+      (await names.getSensorNames()).some((n) => n.sensorMac === TAG_A),
+    ).toBe(false);
   });
 
   it("buffers in JetStream while the ingester is down, then catches up", async () => {
@@ -137,8 +145,24 @@ run("pipeline against real NATS and Edgewit", () => {
     for (const offset of [0, 10, 20]) {
       await publish(TAG_B, now + offset - 30);
     }
-    expect(await count()).toBe(5);
+    expect(await count()).toBe(8);
     await startIngester();
-    await waitForCount(8);
+    await waitForCount(11);
+  });
+
+  it("rebuilds Edgewit by replaying the stream", async () => {
+    await ingester.stop();
+    const result = await prepareReindex(connection, config.nats, store);
+    expect(result.deletedConsumer).toBe(true);
+    expect(result.deletedIndices.length).toBeGreaterThan(0);
+    expect(await count()).toBe(0);
+
+    await startIngester();
+    await waitForCount(11);
+    const latest = await store.getLatestSensorReadings();
+    expect(latest.map((r) => [r.sensorMac, r.timestamp])).toEqual([
+      [TAG_A, now - 10],
+      [TAG_B, now - 5],
+    ]);
   });
 });

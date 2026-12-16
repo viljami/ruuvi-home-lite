@@ -6,13 +6,11 @@ import { DEFAULT_READINGS_PREFIX } from "./edgewit/readings-index.js";
 // the repository.
 
 export interface PipelineConfig {
-  storage: "edgewit" | "sqlite";
   edgewit: {
     url: string;
     username: string;
     token: string | null;
     readingsPrefix: string;
-    sensorNamesIndex: string;
     retentionMonths: number;
   };
   nats: {
@@ -24,9 +22,9 @@ export interface PipelineConfig {
     consumer: string;
     maxAgeDays: number;
     maxBytes: number;
+    namesBucket: string;
   };
   ingest: {
-    sampleSeconds: number;
     batchSize: number;
   };
 }
@@ -62,28 +60,16 @@ function secret(env: Env, name: string): string | null {
 }
 
 export function loadPipelineConfig(env: Env = process.env): PipelineConfig {
-  // Existing installs keep Mosquitto + SQLite until they opt in.
-  const storage = env.STORAGE ?? "sqlite";
-  if (storage !== "edgewit" && storage !== "sqlite") {
-    throw new ConfigError("STORAGE must be edgewit or sqlite");
-  }
-  const readingsPrefix = env.EDGEWIT_READINGS_PREFIX ?? DEFAULT_READINGS_PREFIX;
-  const sensorNamesIndex =
-    env.EDGEWIT_SENSOR_NAMES_INDEX ?? "ruuvi-sensor-names";
-  if (sensorNamesIndex.startsWith(`${readingsPrefix}-`)) {
-    // Readings are searched as `<prefix>-*`; the names index must not match.
-    throw new ConfigError(
-      "EDGEWIT_SENSOR_NAMES_INDEX must not start with the readings prefix",
-    );
+  const namesBucket = env.NATS_NAMES_BUCKET ?? "ruuvi_sensor_names";
+  if (!/^[-\w]+$/.test(namesBucket)) {
+    throw new ConfigError("NATS_NAMES_BUCKET may hold only letters, digits, - and _");
   }
   return {
-    storage,
     edgewit: {
       url: env.EDGEWIT_URL ?? "http://localhost:9200",
       username: env.EDGEWIT_USERNAME ?? "edgewit",
       token: secret(env, "EDGEWIT_TOKEN"),
-      readingsPrefix,
-      sensorNamesIndex,
+      readingsPrefix: env.EDGEWIT_READINGS_PREFIX ?? DEFAULT_READINGS_PREFIX,
       retentionMonths: integer(env, "RETENTION_MONTHS", 36, 1),
     },
     nats: {
@@ -97,9 +83,9 @@ export function loadPipelineConfig(env: Env = process.env): PipelineConfig {
       consumer: env.NATS_CONSUMER ?? "edgewit-ingest",
       maxAgeDays: integer(env, "JETSTREAM_MAX_AGE_DAYS", 1095, 0),
       maxBytes: integer(env, "JETSTREAM_MAX_BYTES", -1, -1),
+      namesBucket,
     },
     ingest: {
-      sampleSeconds: integer(env, "SAMPLE_SECONDS", 10, 0),
       batchSize: integer(env, "INGEST_BATCH_SIZE", 500, 1),
     },
   };

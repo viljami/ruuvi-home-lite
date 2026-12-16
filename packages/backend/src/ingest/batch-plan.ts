@@ -2,12 +2,12 @@ import type { ExtendedSensorReading } from "@ruuvi-home/shared";
 import { parseGatewayMessage } from "../gateway-message.js";
 import { findInvalidField } from "../reading-validator.js";
 import type { BulkItemResult } from "../edgewit/bulk.js";
-import type { Sampler } from "./sampler.js";
 
 // Decides what happens to each message of a fetched batch. Pure: the
 // ingester applies the decisions to real JetStream messages.
 //
-// - ack:  done (stored, already stored, or deliberately sampled out)
+// - ack:  done (stored, already stored, a gateway status message, or a
+//         reading older than the retention window)
 // - term: can never be stored (unparseable, invalid, rejected by the
 //         mapping); it stays in the stream for replay after a fix
 // - nak:  try again later (Edgewit down or overloaded)
@@ -29,7 +29,13 @@ export interface Plan {
   decided: { message: number; decision: Decision; reason: string }[];
 }
 
-export function planBatch(messages: IncomingMessage[], sampler: Sampler): Plan {
+// `oldestKeptSeconds`: readings before it are past retention. A replay of
+// the stream skips them instead of recreating months the retention job
+// already deleted.
+export function planBatch(
+  messages: IncomingMessage[],
+  oldestKeptSeconds: number,
+): Plan {
   const plan: Plan = { writes: [], decided: [] };
   messages.forEach((message, index) => {
     const parsed = parseGatewayMessage(
@@ -40,7 +46,7 @@ export function planBatch(messages: IncomingMessage[], sampler: Sampler): Plan {
     if (!parsed.ok) {
       plan.decided.push({
         message: index,
-        decision: "term",
+        decision: parsed.reason === "gateway-status" ? "ack" : "term",
         reason: parsed.reason,
       });
       return;
@@ -54,11 +60,11 @@ export function planBatch(messages: IncomingMessage[], sampler: Sampler): Plan {
       });
       return;
     }
-    if (!sampler.keep(parsed.reading.sensorMac, parsed.reading.timestamp)) {
+    if (parsed.reading.timestamp < oldestKeptSeconds) {
       plan.decided.push({
         message: index,
         decision: "ack",
-        reason: "sampled out",
+        reason: "past retention",
       });
       return;
     }

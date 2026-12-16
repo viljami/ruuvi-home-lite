@@ -16,7 +16,7 @@ To enable GitHub Pages for this repository:
 
 1. Go to the repository settings on GitHub
 2. Navigate to the "Pages" section
-3. Under "Source", select the branch containing this `gh-pages` directory
+3. Under "Source", select the branch and the `/docs` folder
 4. Save the settings
 
 Your site will be published at `https://[username].github.io/ruuvi-home-lite/` or your custom domain if configured.
@@ -32,7 +32,7 @@ Your site will be published at `https://[username].github.io/ruuvi-home-lite/` o
 To test the site locally, you'll need [Jekyll](https://jekyllrb.com/docs/installation/) installed. Then run:
 
 ```bash
-cd gh-pages
+cd docs
 bundle install
 bundle exec jekyll serve
 ```

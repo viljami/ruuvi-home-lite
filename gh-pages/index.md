@@ -7,7 +7,7 @@ layout: default
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Node.js CI](https://img.shields.io/badge/Node.js-22+-green.svg)](https://nodejs.org/)
 
-Minimal Ruuvi sensor data visualization with real-time graphs. A lightweight, self-hosted solution for monitoring RuuviTag sensors via Ruuvi Gateway with secure MQTT communication. AI co-coded for robust architecture and security.
+A self-hosted dashboard for RuuviTag sensors behind a Ruuvi Gateway. Every gateway message is kept for 3 years in a NATS JetStream stream, every reading is indexed into Edgewit (an OpenSearch-compatible search engine), and the dashboard draws live graphs from Edgewit queries and a WebSocket stream. Built for a Raspberry Pi 5 with an SSD.
 
 ![Ruuvi Home Lite Dashboard](assets/images/screenshot-dark.png)
 
@@ -27,36 +27,26 @@ Minimal Ruuvi sensor data visualization with real-time graphs. A lightweight, se
 
 ## ✨ Features
 
-- 🔐 **Secure MQTT broker** with TLS 1.2+ encryption
+- 📡 **NATS MQTT listener** for the Ruuvi Gateway, with per-user permissions
+- 🧾 **Every reading kept** for 3 years in a JetStream stream, the source of truth
+- 🔎 **Edgewit search index**, rebuilt from the stream whenever needed
 - 📊 **Real-time visualization** with WebSocket updates
-- 🗄️ **Local SQLite storage** (no cloud dependencies)
 - 📱 **Progressive Web App** with offline support
 - 🌙 **Dark mode interface** (system-matching design)
-- ⏰ **Flexible time ranges** (day/week/month/year)
+- ⏰ **Flexible time ranges** (hour/day/week/month/year)
 - 🐳 **Docker support** for containerized deployment
 
 ## 🚀 Quick Start
 
-### Interactive Setup (Recommended)
-
 ```bash
-git clone https://github.com/your-username/ruuvi-home-lite.git
+git clone https://github.com/viljami/ruuvi-home-lite.git
 cd ruuvi-home-lite
-make launcher    # Interactive menu with all options
+make up       # first run creates .env and secrets/ with random passwords
 ```
 
-### Direct Commands
-
-```bash
-# Native Deployment (Raspberry Pi)
-make setup && make start
-
-# Docker Deployment
-make setup-docker && make docker-secure
-
-# Development
-make dev
-```
+Then point the Ruuvi Gateway's MQTT settings at the host, port 1883, user
+`gateway`, password `NATS_GATEWAY_PASS` from `.env`. See the README for the
+full gateway settings, retention and disk use.
 
 ## 🌐 Access Options
 
@@ -64,5 +54,5 @@ make dev
 - **Subdomain Access**: Use the included Nginx configuration for `subdomain.local.network`
 
 <div class="github-link">
-  <a href="https://github.com/your-username/ruuvi-home-lite" class="btn">View on GitHub</a>
+  <a href="https://github.com/viljami/ruuvi-home-lite" class="btn">View on GitHub</a>
 </div>

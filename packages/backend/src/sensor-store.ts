@@ -5,8 +5,8 @@ import type {
   TimeRange,
 } from "@ruuvi-home/shared";
 
-// What the web server and sensor service need from storage. The SQLite
-// `Database` and the Edgewit `EdgewitStore` both provide it.
+// What the web server needs from the readings store (Edgewit) and the sensor
+// service from the sensor-name store (a NATS KV bucket).
 
 export interface AggregatedDataRow
   extends Omit<AggregatedSensorData, "count" | "isAggregated"> {
@@ -15,16 +15,17 @@ export interface AggregatedDataRow
 
 export type LatestSensorReading = ExtendedSensorReadingWithAge;
 
-export interface SensorStore {
+export interface ReadingStore {
   getAggregatedHistoricalData(timeRange: string): Promise<AggregatedDataRow[]>;
-  // The open bucket and the one before it; only stores that can aggregate
-  // cheaply provide it (Edgewit).
-  getRecentBuckets?(timeRange: TimeRange): Promise<AggregatedDataRow[]>;
+  // The open bucket and the one before it, for live chart updates.
+  getRecentBuckets(timeRange: TimeRange): Promise<AggregatedDataRow[]>;
   getLatestSensorReadings(): Promise<LatestSensorReading[]>;
+}
+
+export interface SensorNameStore {
   getSensorNames(): Promise<SensorName[]>;
   setSensorName(sensorMac: string, customName: string): Promise<void>;
   deleteSensorName(sensorMac: string): Promise<void>;
-  close(): void;
 }
 
 export const TIME_RANGE_HOURS: Record<TimeRange, number> = {
