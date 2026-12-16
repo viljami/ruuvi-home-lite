@@ -24,8 +24,8 @@ If you discover a security vulnerability in Ruuvi Home Lite, please report it re
 ### Password Security
 
 - **Random secrets**: the installer (`scripts/setup.sh`, also run by
-  `make setup`) generates 48-character hex passwords and the Edgewit token
-  from the system's random source.
+  `make setup`) generates passwords and the Edgewit token of 48 random hex
+  characters after a letter, from the system's random source.
 - **Secure storage**: `.env` is 600 and `secrets/` is 700, and both are
   git-ignored. The token file inside is 644 because Edgewit and the app read
   it as their own non-root users; the directory keeps other host users out.
