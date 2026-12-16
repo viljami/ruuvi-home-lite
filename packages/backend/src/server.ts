@@ -10,6 +10,7 @@ import { EdgewitClient } from "./edgewit/client.js";
 import { EdgewitStore } from "./edgewit/edgewit-store.js";
 import { NatsIngester } from "./ingest/nats-ingester.js";
 import { runRetention, scheduleRetention } from "./retention-job.js";
+import { BucketPublisher } from "./bucket-publisher.js";
 
 // Live pushes are for readings from the last few minutes; a replayed backlog
 // is shown by the next history query instead.
@@ -59,8 +60,12 @@ class RuuviServer {
     this.sensorService = new SensorService(store);
     this.webServer = new WebServer(store, this.sensorService);
 
+    const buckets = new BucketPublisher(store, this.webServer);
+    buckets.start();
+
     const ingester = new NatsIngester(config, store);
     ingester.on("stored", (reading: ExtendedSensorReading) => {
+      buckets.markDirty();
       const age = Math.floor(Date.now() / 1000) - reading.timestamp;
       if (age <= LIVE_PUSH_MAX_AGE_SECONDS) {
         this.webServer.broadcastToClients(reading);

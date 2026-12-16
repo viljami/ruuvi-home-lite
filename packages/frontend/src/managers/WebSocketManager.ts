@@ -16,7 +16,14 @@ export interface WebSocketManagerConfig {
   reconnectDelay: number;
   onMessage: (message: ServerMessage) => void;
   onStatusChange: (status: ConnectionStatus) => void;
+  // Requests sent on every (re)connect; defaults to the day view and names.
+  initialRequests?: () => ClientMessage[];
 }
+
+const defaultInitialRequests = (): ClientMessage[] => [
+  { type: "getData", timeRange: "day" },
+  { type: "getSensorNames" },
+];
 
 export class WebSocketManager {
   private ws: WebSocket | null = null;
@@ -39,9 +46,8 @@ export class WebSocketManager {
       this.connectionAttempts = 0;
       this.config.onStatusChange("connected");
 
-      // Send initial requests
-      this.send({ type: "getData", timeRange: "day" });
-      this.send({ type: "getSensorNames" });
+      const requests = this.config.initialRequests ?? defaultInitialRequests;
+      requests().forEach((request) => this.send(request));
     };
 
     this.ws.onmessage = (event) => {
@@ -59,7 +65,7 @@ export class WebSocketManager {
 
     this.ws.onclose = (event) => {
       this.config.onStatusChange("disconnected");
-      
+
       // Only reconnect for abnormal closures
       if (event.code !== 1000) {
         this.scheduleReconnect();
@@ -80,9 +86,10 @@ export class WebSocketManager {
 
     if (this.connectionAttempts < this.config.maxReconnectAttempts) {
       // Exponential backoff with a cap at 5 attempts (32x base delay)
-      const delay = this.config.reconnectDelay * 
-                   Math.pow(2, Math.min(this.connectionAttempts - 1, 5));
-                   
+      const delay =
+        this.config.reconnectDelay *
+        Math.pow(2, Math.min(this.connectionAttempts - 1, 5));
+
       this.config.onStatusChange("reconnecting");
       this.reconnectTimeout = window.setTimeout(() => {
         this.connect();
@@ -119,11 +126,17 @@ export class WebSocketManager {
 
   private isServerMessage(message: WebSocketMessage): message is ServerMessage {
     const validTypes = [
-      "historicalData", "sensorData", "latestReadings", 
-      "bucketUpdate", "adminAuthResult", "sensorNames", 
-      "sensorNameSet", "sensorNameDeleted", "error"
+      "historicalData",
+      "sensorData",
+      "latestReadings",
+      "bucketUpdate",
+      "adminAuthResult",
+      "sensorNames",
+      "sensorNameSet",
+      "sensorNameDeleted",
+      "error",
     ];
-    
+
     return validTypes.includes(message.type);
   }
 }

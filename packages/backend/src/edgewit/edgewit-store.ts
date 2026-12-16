@@ -1,6 +1,8 @@
 import type { ExtendedSensorReading, SensorName } from "@ruuvi-home/shared";
+import type { TimeRange } from "@ruuvi-home/shared";
 import {
   parseTimeRange,
+  previousBucketStart,
   type AggregatedDataRow,
   type LatestSensorReading,
   type SensorStore,
@@ -120,6 +122,12 @@ export class EdgewitStore implements SensorStore {
       throw new Error("Invalid time range specified");
     }
     const response = await this.search(aggregatedQuery(range));
+    return parseAggregated(response.body);
+  }
+
+  async getRecentBuckets(range: TimeRange): Promise<AggregatedDataRow[]> {
+    const since = previousBucketStart(range, this.now());
+    const response = await this.search(aggregatedQuery(range, since));
     return parseAggregated(response.body);
   }
 

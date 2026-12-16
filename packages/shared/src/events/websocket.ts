@@ -21,6 +21,10 @@ export interface GetSensorNamesMessage extends BaseMessage {
   type: "getSensorNames";
 }
 
+export interface GetLatestReadingsMessage extends BaseMessage {
+  type: "getLatestReadings";
+}
+
 export interface AdminAuthMessage extends BaseMessage {
   type: "adminAuth";
   password: string;
@@ -36,6 +40,7 @@ export interface SetSensorNameMessage extends BaseMessage {
 export type ClientMessage =
   | GetDataMessage
   | GetSensorNamesMessage
+  | GetLatestReadingsMessage
   | AdminAuthMessage
   | SetSensorNameMessage;
 
@@ -44,6 +49,9 @@ export interface HistoricalDataMessage extends BaseMessage {
   type: "historicalData";
   data: AggregatedSensorData[];
   bucketSize: number;
+  // Length of the time range in seconds; buckets older than now minus this
+  // fall out of the chart.
+  rangeSeconds: number;
   aggregated: boolean;
   timeRange: TimeRange;
   truncated?: boolean;
@@ -60,14 +68,16 @@ export interface LatestReadingsMessage extends BaseMessage {
   timestamp: number;
 }
 
+// The newest buckets (the open one and the one before it) for every sensor,
+// computed by the server. Clients replace buckets with the same sensor and
+// timestamp, so the chart never estimates aggregates itself.
 export interface BucketUpdateMessage extends BaseMessage {
   type: "bucketUpdate";
   data: {
-    sensorMac: string;
     timeRange: TimeRange;
-    bucketData: any;
     bucketSize: number;
-    timestamp: number;
+    rangeSeconds: number;
+    buckets: AggregatedSensorData[];
   };
 }
 

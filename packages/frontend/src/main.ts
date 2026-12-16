@@ -17,6 +17,7 @@ import type {
   SensorDataMessage,
   HistoricalDataMessage,
   LatestReadingsMessage,
+  BucketUpdateMessage,
   AdminAuthResultMessage,
   SensorNamesMessage,
 } from "./types/index.js";
@@ -77,6 +78,9 @@ class RuuviApp {
     // Then connect to WebSocket and set up viewport listeners
     this.initializeWebSocket();
     this.setupViewportListeners();
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") this.refresh();
+    });
   }
 
   private initializeWebSocket(): void {
@@ -85,6 +89,12 @@ class RuuviApp {
       reconnectDelay: 1000,
       onMessage: (message) => this.handleServerMessage(message),
       onStatusChange: (status) => this.updateConnectionStatus(status),
+      // On every (re)connect: the range being viewed, not always "day".
+      initialRequests: () => [
+        { type: "getData", timeRange: this.currentTimeRange },
+        { type: "getSensorNames" },
+        { type: "getLatestReadings" },
+      ],
     });
 
     // Chart is already initialized in constructor
@@ -110,7 +120,7 @@ class RuuviApp {
         this.handleLatestReadings(message);
         break;
       case "bucketUpdate":
-        this.handleBucketUpdate();
+        this.handleBucketUpdate(message);
         break;
       case "adminAuthResult":
         this.handleAdminAuthResult(message);
@@ -131,12 +141,10 @@ class RuuviApp {
       );
     }
 
-    if (this.chartElement) {
-      // Set time range and update data
+    // A slow answer for a range the user already left is ignored.
+    if (this.chartElement && message.timeRange === this.currentTimeRange) {
       this.chartElement.setTimeRange(message.timeRange);
-      this.chartElement.updateData(message.data);
-
-      // No need for resize after data update - updateData now calls drawChart internally
+      this.chartElement.updateData(message.data, message.rangeSeconds);
     }
   }
 
@@ -151,32 +159,28 @@ class RuuviApp {
 
     this.updateSensorCard(normalizedMac);
 
-    if (this.chartElement) {
-      this.chartElement.updateValue(
-        normalizedMac,
-        message.data.timestamp,
-        message.data.temperature,
-        message.data.humidity,
-      );
-    }
+    this.chartElement?.addLiveReading(message.data);
   }
 
   private handleLatestReadings(message: LatestReadingsMessage): void {
-    Object.entries(message.data).forEach(([mac, reading]) => {
-      this.latestReadings.set(mac.toLowerCase(), reading);
-      this.updateSensorCard(mac.toLowerCase());
+    message.data.forEach((reading) => {
+      const mac = reading.sensorMac.toLowerCase();
+      this.latestReadings.set(mac, { ...reading, sensorMac: mac });
     });
+    this.renderLatestReadings();
+  }
 
-    // Only log if no readings received (potential issue)
-    if (Object.keys(message.data).length === 0) {
-      console.warn("No sensor readings received from server");
+  private handleBucketUpdate(message: BucketUpdateMessage): void {
+    if (message.data.timeRange === this.currentTimeRange) {
+      this.chartElement?.upsertBuckets(message.data.buckets);
     }
   }
 
-  private handleBucketUpdate(): void {
-    // For now, re-request full data to get updated chart
-    // In a more optimized version, we would update just the affected bucket
+  // Re-reads the snapshot, e.g. after a phone wakes up and may have missed
+  // live messages while the page was hidden.
+  private refresh(): void {
     this.wsManager.send({ type: "getData", timeRange: this.currentTimeRange });
+    this.wsManager.send({ type: "getLatestReadings" });
   }
 
   private handleAdminAuthResult(message: AdminAuthResultMessage): void {

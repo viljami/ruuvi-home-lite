@@ -113,6 +113,11 @@ run("pipeline against real NATS and Edgewit", () => {
     const total = hour.reduce((sum, row) => sum + row.dataPoints, 0);
     expect(total).toBe(5);
     expect(hour[0]!.avgTemperature).toBe(23.36);
+
+    // The open and previous bucket only, for live chart updates.
+    const recent = await store.getRecentBuckets("hour");
+    expect(recent.reduce((sum, row) => sum + row.dataPoints, 0)).toBe(5);
+    expect(recent.every((row) => row.timestamp >= now - 600)).toBe(true);
   });
 
   it("keeps sensor names", async () => {
