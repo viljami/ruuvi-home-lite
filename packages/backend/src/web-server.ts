@@ -5,13 +5,19 @@ import { readFileSync, existsSync } from "fs";
 import { join } from "path";
 import * as path from "path";
 import { EventEmitter } from "events";
-import { BUCKET_SECONDS, type SensorStore } from "./sensor-store.js";
+import {
+  BUCKET_SECONDS,
+  rangeSeconds,
+  type AggregatedDataRow,
+  type SensorStore,
+} from "./sensor-store.js";
 import { SensorService } from "./sensor-service.js";
 import type {
   SensorReading,
   TimeRange,
   AggregatedSensorData,
   HistoricalDataMessage,
+  BucketUpdateMessage,
   SensorDataMessage,
   LatestReadingsMessage,
   AdminAuthResultMessage,
@@ -31,6 +37,10 @@ console.log("resolvedPublicDir", resolvedPublicDir);
 
 // Type alias for backward compatibility
 export type ClientData = SensorReading;
+
+function toAggregatedSensorData(row: AggregatedDataRow): AggregatedSensorData {
+  return { ...row, count: row.dataPoints, isAggregated: true };
+}
 
 // Returns pipeline status for GET /api/health; `healthy` sets 200 or 503.
 export type HealthCheck = () => Promise<
@@ -346,12 +356,7 @@ export class WebServer extends EventEmitter {
 
       const rows = await this.database.getAggregatedHistoricalData(timeRange);
 
-      // Convert AggregatedDataRow to AggregatedSensorData
-      const aggregatedData: AggregatedSensorData[] = rows.map((row) => ({
-        ...row,
-        count: row.dataPoints,
-        isAggregated: true as const,
-      }));
+      const aggregatedData = rows.map(toAggregatedSensorData);
 
       // Limit response size
       const maxRows = 1000;
@@ -364,6 +369,7 @@ export class WebServer extends EventEmitter {
         timeRange: timeRange as TimeRange,
         bucketSize:
           BUCKET_SECONDS[timeRange as TimeRange] ?? BUCKET_SECONDS.day,
+        rangeSeconds: rangeSeconds(timeRange as TimeRange),
         aggregated: true,
       };
 
@@ -566,6 +572,37 @@ export class WebServer extends EventEmitter {
         } catch (error) {
           console.error("Error sending real-time data to client:", error);
         }
+      }
+    });
+  }
+
+  // Time ranges that at least one connected client is viewing.
+  activeTimeRanges(): TimeRange[] {
+    const ranges = new Set<TimeRange>();
+    this.clientStates.forEach((state) =>
+      ranges.add(state.timeRange as TimeRange),
+    );
+    return [...ranges];
+  }
+
+  // Sends server-computed newest buckets to the clients viewing `timeRange`.
+  sendBucketUpdate(timeRange: TimeRange, rows: AggregatedDataRow[]): void {
+    const message: BucketUpdateMessage = {
+      type: "bucketUpdate",
+      data: {
+        timeRange,
+        bucketSize: BUCKET_SECONDS[timeRange],
+        rangeSeconds: rangeSeconds(timeRange),
+        buckets: rows.map(toAggregatedSensorData),
+      },
+    };
+    const text = JSON.stringify(message);
+    this.clientStates.forEach((state, client) => {
+      if (
+        state.timeRange === timeRange &&
+        client.readyState === WebSocket.OPEN
+      ) {
+        client.send(text);
       }
     });
   }

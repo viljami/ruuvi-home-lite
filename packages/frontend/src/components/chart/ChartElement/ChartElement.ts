@@ -5,7 +5,12 @@
  * with DOM management, rendering, and event handling.
  */
 
-import type { TimeRange, AggregatedSensorData } from "../../../types/index.js";
+import type {
+  TimeRange,
+  AggregatedSensorData,
+  SensorReading,
+} from "../../../types/index.js";
+import { ChartSeries, type ChartDataPoint } from "../ChartSeries.js";
 import { TimeFormatter } from "../../../utils/TimeFormatter.js";
 import { CssUtils } from "../../../utils/CssUtils.js";
 import { ThemeService } from "../../../services/ThemeService.js";
@@ -17,16 +22,7 @@ export interface ChartElementConfig {
   colors?: string[];
 }
 
-export interface ChartDataPoint {
-  sensorMac: string;
-  timestamp: number;
-  temperature?: number;
-  temperatureMin?: number;
-  temperatureMax?: number;
-  humidity?: number;
-  humidityMin?: number;
-  humidityMax?: number;
-}
+export type { ChartDataPoint };
 
 export class ChartElement extends HTMLElement {
   // DOM element references
@@ -39,6 +35,7 @@ export class ChartElement extends HTMLElement {
   // Chart state
   private hoveredSensor: string | null = null;
   private data: Map<string, ChartDataPoint[]> = new Map();
+  private readonly series = new ChartSeries();
   private timeRange: TimeRange = "day";
   private activeSensors = new Set<string>();
   private devicePixelRatio: number = 1;
@@ -359,174 +356,32 @@ export class ChartElement extends HTMLElement {
   }
 
   /**
-   * Update chart with historical data
+   * Replace the chart with a server snapshot for the current time range.
    */
-  updateData(data: AggregatedSensorData[]): void {
-    // Clear existing data
-    this.data.clear();
-
-    // Group data by sensor
-    data.forEach((point) => {
-      if (!this.data.has(point.sensorMac)) {
-        this.data.set(point.sensorMac, []);
-      }
-
-      const dataPoint: ChartDataPoint = {
-        sensorMac: point.sensorMac,
-        timestamp: point.timestamp,
-      };
-
-      if (point.avgTemperature !== null) {
-        dataPoint.temperature = point.avgTemperature;
-
-        // Add min/max temperature if available
-        if (
-          point.minTemperature !== null &&
-          point.minTemperature !== undefined
-        ) {
-          dataPoint.temperatureMin = point.minTemperature;
-        }
-
-        if (
-          point.maxTemperature !== null &&
-          point.maxTemperature !== undefined
-        ) {
-          dataPoint.temperatureMax = point.maxTemperature;
-        }
-      }
-
-      if (point.avgHumidity !== null && this.config.showHumidity) {
-        dataPoint.humidity = point.avgHumidity;
-
-        // Add min/max humidity if available
-        if (point.minHumidity !== null && point.minHumidity !== undefined) {
-          dataPoint.humidityMin = point.minHumidity;
-        }
-
-        if (point.maxHumidity !== null && point.maxHumidity !== undefined) {
-          dataPoint.humidityMax = point.maxHumidity;
-        }
-      }
-
-      const points = this.data.get(point.sensorMac);
-      if (points) {
-        points.push(dataPoint);
-      }
-    });
-
-    // Sort each sensor's data by timestamp
-    this.data.forEach((points) => {
-      points.sort((a, b) => a.timestamp - b.timestamp);
-    });
-
-    // If we have data now, trigger a full redraw
-    // Only render when new data arrives
-    if (data.length > 0) {
-      this.drawChart();
-    }
+  updateData(data: AggregatedSensorData[], rangeSeconds: number = 0): void {
+    this.series.setSnapshot(data, rangeSeconds);
+    this.refreshSeries();
   }
 
   /**
-   * Update a single data point and redraw the chart
+   * Add or replace server-computed buckets (bucketUpdate messages).
    */
-  updateValue(
-    sensorMac: string,
-    timestamp: number,
-    temperature?: number | null,
-    humidity?: number | null,
-    temperatureMin?: number | null,
-    temperatureMax?: number | null,
-    humidityMin?: number | null,
-    humidityMax?: number | null,
-  ): void {
-    const point: ChartDataPoint = { sensorMac, timestamp };
+  upsertBuckets(buckets: AggregatedSensorData[]): void {
+    this.series.upsertBuckets(buckets);
+    this.refreshSeries();
+  }
 
-    if (temperature !== undefined && temperature !== null) {
-      point.temperature = temperature;
-      point.temperatureMin = temperature;
-      point.temperatureMax = temperature;
-    }
-    if (humidity !== undefined && humidity !== null) {
-      point.humidity = humidity;
-      point.humidityMin = humidity;
-      point.humidityMax = humidity;
-    }
-    if (temperatureMin !== undefined && temperatureMin !== null) {
-      point.temperatureMin = temperatureMin;
-    }
-    if (temperatureMax !== undefined && temperatureMax !== null) {
-      point.temperatureMax = temperatureMax;
-    }
-    if (humidityMin !== undefined && humidityMin !== null) {
-      point.humidityMin = humidityMin;
-    }
-    if (humidityMax !== undefined && humidityMax !== null) {
-      point.humidityMax = humidityMax;
-    }
+  /**
+   * Show a just-stored reading as the live end of its sensor's line.
+   */
+  addLiveReading(reading: SensorReading): void {
+    this.series.addLiveReading(reading);
+    this.refreshSeries();
+  }
 
-    const points = this.data.get(sensorMac);
-
-    if (points === undefined) {
-      this.data.set(sensorMac, [point]);
-      return;
-    }
-
-    if (!points[0] || points.length < 2) {
-      points.push(point);
-      return;
-    }
-
-    let bucketSize = (points[1]?.timestamp ?? 0) - (points[0]?.timestamp ?? 0);
-
-    if (bucketSize < 60) {
-      bucketSize = 60;
-    }
-
-    const lastPoint = points[points.length - 1];
-
-    if (lastPoint === undefined) {
-      points.push(point);
-      return;
-    }
-
-    const lastTimestamp = lastPoint?.timestamp;
-    const secondLastTimestamp = points[points.length - 2]?.timestamp;
-    const d =
-      !lastTimestamp || !secondLastTimestamp
-        ? 30
-        : lastTimestamp - secondLastTimestamp;
-
-    if (d < bucketSize) {
-      lastPoint.timestamp = point.timestamp;
-
-      if (temperature !== undefined && temperature !== null) {
-        lastPoint.temperature = temperature;
-      }
-
-      if (humidity !== undefined && humidity !== null) {
-        lastPoint.humidity = humidity;
-      }
-
-      if (point.humidityMin !== undefined && point.humidityMin !== null) {
-        lastPoint.humidityMin =
-          lastPoint.humidityMin !== undefined
-            ? Math.min(lastPoint.humidityMin!, point.humidityMin)
-            : point.humidityMin;
-      }
-
-      if (point.humidityMax !== undefined && point.humidityMax !== null) {
-        lastPoint.humidityMax =
-          lastPoint.humidityMax !== undefined
-            ? Math.max(lastPoint.humidityMax!, point.humidityMax)
-            : point.humidityMax;
-      }
-    } else {
-      points.push(point);
-    }
-
-    points.sort((a, b) => a.timestamp - b.timestamp);
-
-    // Just call drawChart - bounds will be calculated within it
+  private refreshSeries(): void {
+    this.series.prune(Math.floor(Date.now() / 1000));
+    this.data = this.series.toPoints(this.config.showHumidity !== false);
     this.drawChart();
   }
 
@@ -599,10 +454,15 @@ export class ChartElement extends HTMLElement {
       });
     });
 
-    this.timeBounds = {
-      minX: minTime,
-      maxX: maxTime,
-    };
+    // The x axis spans the selected range up to now, so sparse data (one
+    // bucket, a sensor that just appeared) still has a time axis.
+    const visible = this.series.timeWindow(Math.floor(Date.now() / 1000));
+    this.timeBounds = visible
+      ? {
+          minX: Math.min(visible.start, minTime),
+          maxX: Math.max(visible.end, maxTime),
+        }
+      : { minX: minTime, maxX: maxTime };
 
     // Temperature bounds with padding
     const tempPadding = (maxTemp - minTemp) * 0.1 || 1;
@@ -1097,8 +957,8 @@ export class ChartElement extends HTMLElement {
     });
     this.ctx.stroke();
 
-    // Draw points if hovered or active
-    if (isHovered || (isActive && this.ctx)) {
+    // Draw points if hovered or active, or if a lone point has no line
+    if (isHovered || tempPoints.length === 1 || (isActive && this.ctx)) {
       this.ctx.fillStyle = color;
       tempPoints.forEach((point) => {
         const x = getX(point.timestamp);

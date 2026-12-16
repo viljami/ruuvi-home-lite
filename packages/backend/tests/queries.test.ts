@@ -21,6 +21,13 @@ describe("aggregatedQuery", () => {
   });
 });
 
+describe("aggregatedQuery since", () => {
+  it("limits to buckets from an epoch second for incremental updates", () => {
+    const query: any = aggregatedQuery("day", 1797379200);
+    expect(query.query.range.timestamp.gte).toBe(1797379200);
+  });
+});
+
 describe("parseAggregated", () => {
   // Trimmed from a real Edgewit response to aggregatedQuery("day").
   const body = {

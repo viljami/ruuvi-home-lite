@@ -26,13 +26,20 @@ function histogram(range: TimeRange): Record<string, unknown> {
   return { field: "timestamp", ...interval };
 }
 
-export function aggregatedQuery(range: TimeRange): Record<string, unknown> {
+// Buckets for the whole range, or only those starting at or after
+// `sinceSeconds` (epoch seconds) for incremental updates.
+export function aggregatedQuery(
+  range: TimeRange,
+  sinceSeconds?: number,
+): Record<string, unknown> {
   const stat = (kind: string, field: string) => ({ [kind]: { field } });
+  const gte =
+    sinceSeconds === undefined
+      ? `now-${TIME_RANGE_HOURS[range]}h`
+      : sinceSeconds;
   return {
     size: 0,
-    query: {
-      range: { timestamp: { gte: `now-${TIME_RANGE_HOURS[range]}h` } },
-    },
+    query: { range: { timestamp: { gte } } },
     aggs: {
       sensors: {
         terms: { field: "sensorMac", size: MAX_SENSORS },

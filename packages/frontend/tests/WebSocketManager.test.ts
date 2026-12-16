@@ -131,6 +131,25 @@ describe("WebSocketManager", () => {
         JSON.stringify({ type: "getSensorNames" }),
       );
     });
+
+    it("sends the caller's requests on every reconnect, read at connect time", () => {
+      let range = "week";
+      manager = new WebSocketManager({
+        ...config,
+        initialRequests: () => [
+          { type: "getData", timeRange: range as "week" },
+        ],
+      });
+      manager.connect();
+      range = "month";
+      mockWebSocket.readyState = WebSocket.OPEN;
+      mockWebSocket.send.mockClear();
+      mockWebSocket.onopen();
+
+      expect(mockWebSocket.send.mock.calls).toEqual([
+        [JSON.stringify({ type: "getData", timeRange: "month" })],
+      ]);
+    });
   });
 
   describe("onmessage event", () => {

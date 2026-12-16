@@ -29,6 +29,7 @@ export type {
   WebSocketMessage,
   GetDataMessage,
   GetSensorNamesMessage,
+  GetLatestReadingsMessage,
   AdminAuthMessage,
   SetSensorNameMessage,
   HistoricalDataMessage,

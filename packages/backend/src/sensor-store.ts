@@ -17,6 +17,9 @@ export type LatestSensorReading = ExtendedSensorReadingWithAge;
 
 export interface SensorStore {
   getAggregatedHistoricalData(timeRange: string): Promise<AggregatedDataRow[]>;
+  // The open bucket and the one before it; only stores that can aggregate
+  // cheaply provide it (Edgewit).
+  getRecentBuckets?(timeRange: TimeRange): Promise<AggregatedDataRow[]>;
   getLatestSensorReadings(): Promise<LatestSensorReading[]>;
   getSensorNames(): Promise<SensorName[]>;
   setSensorName(sensorMac: string, customName: string): Promise<void>;
@@ -40,6 +43,24 @@ export const BUCKET_SECONDS: Record<TimeRange, number> = {
   month: 86400,
   year: 2592000,
 };
+
+export const rangeSeconds = (range: TimeRange): number =>
+  TIME_RANGE_HOURS[range] * 3600;
+
+// Start (epoch seconds) of the bucket before the one that holds `now`.
+// Fixed buckets align to the epoch, as in Edgewit's `fixed_interval`; the
+// year view uses calendar months (UTC).
+export function previousBucketStart(
+  range: TimeRange,
+  nowSeconds: number,
+): number {
+  if (range === "year") {
+    const now = new Date(nowSeconds * 1000);
+    return Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1) / 1000;
+  }
+  const size = BUCKET_SECONDS[range];
+  return Math.floor(nowSeconds / size) * size - size;
+}
 
 export function parseTimeRange(value: string): TimeRange | null {
   const clean = value.toLowerCase().replace(/[^a-z]/g, "");
