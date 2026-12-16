@@ -14,6 +14,15 @@ export interface SensorCardConfig {
   onClick?: (sensorMac: string) => void;
 }
 
+// True on devices with a mouse or trackpad. Environments without
+// matchMedia (tests) count as hover-capable.
+function canHover(): boolean {
+  return (
+    typeof window.matchMedia !== "function" ||
+    window.matchMedia("(hover: hover)").matches
+  );
+}
+
 export class SensorCard extends HTMLElement {
   private config: SensorCardConfig;
 
@@ -196,11 +205,28 @@ export class SensorCard extends HTMLElement {
     this.config.onEditName(this.config.reading.sensorMac);
   };
 
+  // Hovering a card highlights its line in the chart. Touch screens report
+  // no hover capability, so a tap never leaves a line stuck highlighted.
+  private handleMouseEnter = (): void => {
+    if (canHover()) {
+      this.config.onHover(this.config.reading.sensorMac);
+    }
+  };
+
+  private handleMouseLeave = (): void => {
+    if (canHover()) {
+      this.config.onHover(null);
+    }
+  };
+
   private setupEventListeners(): void {
     // Click handler for toggling the sensor in the chart
     if (this.config.onClick) {
       this.addEventListener("click", this.handleClick);
     }
+
+    this.addEventListener("mouseenter", this.handleMouseEnter);
+    this.addEventListener("mouseleave", this.handleMouseLeave);
 
     // Admin click handler for name editing is now added in the render method
     // when the macElement is created
@@ -253,6 +279,8 @@ export class SensorCard extends HTMLElement {
 
   disconnectedCallback(): void {
     this.removeEventListener("click", this.handleClick);
+    this.removeEventListener("mouseenter", this.handleMouseEnter);
+    this.removeEventListener("mouseleave", this.handleMouseLeave);
 
     // Clean up the MAC element click handler if it exists
     if (this.macElement) {
