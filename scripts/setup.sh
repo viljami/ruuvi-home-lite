@@ -4,8 +4,11 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-# 48 hex characters; od is the fallback where openssl is not installed.
-random() { openssl rand -hex 24 2>/dev/null || od -An -N24 -tx1 /dev/urandom | tr -d " \n"; }
+# "k" and 48 hex characters; od is the fallback where openssl is not
+# installed. NATS parses an environment variable in its config as a value, so
+# a password starting with a digit would be read as a number and NATS would
+# not start; the letter keeps it a string.
+random() { printf 'k%s' "$(openssl rand -hex 24 2>/dev/null || od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"; }
 
 mkdir -p secrets
 chmod 700 secrets
