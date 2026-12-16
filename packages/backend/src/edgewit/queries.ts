@@ -1,4 +1,4 @@
-import type { SensorName, TimeRange } from "@ruuvi-home/shared";
+import type { TimeRange } from "@ruuvi-home/shared";
 import {
   BUCKET_SECONDS,
   TIME_RANGE_HOURS,
@@ -132,48 +132,5 @@ export function parseNewestReading(
     accelerationY: numberOrNull(source.accelerationY),
     accelerationZ: numberOrNull(source.accelerationZ),
     secondsAgo: nowSeconds - source.timestamp,
-  };
-}
-
-export const SENSOR_NAMES_INDEX_BODY = {
-  settings: { number_of_shards: 1, number_of_replicas: 0 },
-  mappings: {
-    dynamic: "strict",
-    properties: {
-      sensorMac: { type: "keyword" },
-      customName: { type: "keyword" },
-      createdAt: { type: "long" },
-      updatedAt: { type: "long" },
-    },
-  },
-};
-
-export function sensorNamesQuery(): Record<string, unknown> {
-  return { size: MAX_SENSORS, sort: [{ sensorMac: "asc" }] };
-}
-
-export function parseSensorNames(body: any): SensorName[] {
-  return (body?.hits?.hits ?? []).map((hit: any) => ({
-    sensorMac: hit._source.sensorMac,
-    customName: hit._source.customName,
-    createdAt: hit._source.createdAt,
-    updatedAt: hit._source.updatedAt,
-  }));
-}
-
-// Keeps createdAt from the first time a name was set.
-export function setSensorNameUpdate(
-  sensorMac: string,
-  customName: string,
-  nowSeconds: number,
-): Record<string, unknown> {
-  return {
-    doc: { customName, updatedAt: nowSeconds },
-    upsert: {
-      sensorMac,
-      customName,
-      createdAt: nowSeconds,
-      updatedAt: nowSeconds,
-    },
   };
 }

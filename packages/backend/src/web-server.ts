@@ -4,12 +4,13 @@ import { createServer as createHttpServer } from "http";
 import { readFileSync, existsSync } from "fs";
 import { join } from "path";
 import * as path from "path";
+import { fileURLToPath } from "url";
 import { EventEmitter } from "events";
 import {
   BUCKET_SECONDS,
   rangeSeconds,
   type AggregatedDataRow,
-  type SensorStore,
+  type ReadingStore,
 } from "./sensor-store.js";
 import { SensorService } from "./sensor-service.js";
 import type {
@@ -27,13 +28,17 @@ import type {
   ErrorMessage,
 } from "@ruuvi-home/shared";
 
+// The built dashboard. The Docker image sets PUBLIC_DIR=/app/public; in the
+// monorepo it is packages/frontend/dist, next to this package's dist/.
 const {
-  PUBLIC_DIR = "/Users/viljami/Documents/repos/raspberry-pi/ruuvi-home-lite/packages/frontend/dist",
+  PUBLIC_DIR = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../../frontend/dist",
+  ),
   PORT = 3000,
 } = process.env;
 const resolvedPublicDir = path.resolve(PUBLIC_DIR);
-console.log("PUBLIC_DIR", PUBLIC_DIR);
-console.log("resolvedPublicDir", resolvedPublicDir);
+console.log(`Serving the dashboard from ${resolvedPublicDir}`);
 
 // Type alias for backward compatibility
 export type ClientData = SensorReading;
@@ -54,7 +59,7 @@ interface ClientState {
 }
 
 export class WebServer extends EventEmitter {
-  private database: SensorStore;
+  private database: ReadingStore;
   private sensorService: SensorService;
   private wss!: WebSocketServer;
   private httpServer: any;
@@ -62,7 +67,7 @@ export class WebServer extends EventEmitter {
 
   private healthCheck: HealthCheck | null = null;
 
-  constructor(database: SensorStore, sensorService: SensorService) {
+  constructor(database: ReadingStore, sensorService: SensorService) {
     super();
     this.database = database;
     this.sensorService = sensorService;

@@ -1,16 +1,18 @@
 import type { ExtendedSensorReading } from "@ruuvi-home/shared";
-import { Database } from "./db.js";
-import { MQTTClient, SensorDataEvent } from "./mqtt-client.js";
+import type { NatsConnection } from "@nats-io/transport-node";
 import { WebServer } from "./web-server.js";
 import { SensorService } from "./sensor-service.js";
-import type { SensorStore } from "./sensor-store.js";
 import { loadPipelineConfig, type PipelineConfig } from "./config.js";
-import { findInvalidField } from "./reading-validator.js";
 import { EdgewitClient } from "./edgewit/client.js";
 import { EdgewitStore } from "./edgewit/edgewit-store.js";
 import { NatsIngester } from "./ingest/nats-ingester.js";
+import { connectNats } from "./nats-connection.js";
+import { openSensorNames } from "./sensor-names.js";
 import { runRetention, scheduleRetention } from "./retention-job.js";
 import { BucketPublisher } from "./bucket-publisher.js";
+
+// Ruuvi Gateway --MQTT--> NATS (JetStream stream) --> ingester --> Edgewit
+// --> dashboard. Sensor names live in a NATS key-value bucket.
 
 // Live pushes are for readings from the last few minutes; a replayed backlog
 // is shown by the next history query instead.
@@ -18,29 +20,19 @@ const LIVE_PUSH_MAX_AGE_SECONDS = 5 * 60;
 const STARTUP_RETRY_MS = 5000;
 
 class RuuviServer {
-  private database!: SensorStore;
-  private mqttClient: MQTTClient | null = null;
+  private connection: NatsConnection | null = null;
   private ingester: NatsIngester | null = null;
-  private webServer!: WebServer;
-  private sensorService!: SensorService;
+  private webServer: WebServer | null = null;
   private isShuttingDown: boolean = false;
 
   constructor() {
-    // Constructor now only sets up process handlers
     this.setupProcessHandlers();
   }
 
   async init(): Promise<void> {
     try {
       console.log("Starting Ruuvi Home Lite server...");
-
-      const config = loadPipelineConfig();
-      if (config.storage === "edgewit") {
-        await this.initEdgewit(config);
-      } else {
-        await this.initSqlite();
-      }
-
+      await this.start(loadPipelineConfig());
       console.log("Server initialization complete");
     } catch (error) {
       console.error("❌ Server initialization failed:", error);
@@ -48,53 +40,49 @@ class RuuviServer {
     }
   }
 
-  // NATS JetStream -> Edgewit pipeline (STORAGE=edgewit).
-  private async initEdgewit(config: PipelineConfig): Promise<void> {
+  private async start(config: PipelineConfig): Promise<void> {
     const store = new EdgewitStore(new EdgewitClient(config.edgewit), {
       readingsPrefix: config.edgewit.readingsPrefix,
-      sensorNamesIndex: config.edgewit.sensorNamesIndex,
     });
     console.log(`Using Edgewit at ${config.edgewit.url}`);
     await this.retryUntilReady("Edgewit", () => store.ensureIndices());
-    this.database = store;
-    this.sensorService = new SensorService(store);
-    this.webServer = new WebServer(store, this.sensorService);
 
-    const buckets = new BucketPublisher(store, this.webServer);
+    let connection: NatsConnection | null = null;
+    await this.retryUntilReady("NATS", async () => {
+      connection = await connectNats(config.nats, "ruuvi-home-backend");
+    });
+    this.connection = connection!;
+    const names = await openSensorNames(this.connection, config.nats.namesBucket);
+
+    const webServer = new WebServer(store, new SensorService(names));
+    this.webServer = webServer;
+    const buckets = new BucketPublisher(store, webServer);
     buckets.start();
 
-    const ingester = new NatsIngester(config, store);
+    const ingester = new NatsIngester(this.connection, config, store);
     ingester.on("stored", (reading: ExtendedSensorReading) => {
       buckets.markDirty();
       const age = Math.floor(Date.now() / 1000) - reading.timestamp;
       if (age <= LIVE_PUSH_MAX_AGE_SECONDS) {
-        this.webServer.broadcastToClients(reading);
+        webServer.broadcastToClients(reading);
       }
     });
-    await this.retryUntilReady("NATS", () => ingester.start());
+    await this.retryUntilReady("JetStream", () => ingester.start());
     this.ingester = ingester;
 
     await runRetention(store, config.edgewit.retentionMonths);
     scheduleRetention(store, config.edgewit.retentionMonths);
 
-    this.webServer.setHealthCheck(async () => {
+    webServer.setHealthCheck(async () => {
       const edgewit = await store.isHealthy();
-      return { healthy: edgewit, edgewit, ingest: ingester.stats };
+      const nats = !this.connection!.isClosed();
+      return {
+        healthy: edgewit && nats,
+        edgewit,
+        nats,
+        ingest: ingester.stats,
+      };
     });
-  }
-
-  // Legacy MQTT (Mosquitto) -> SQLite pipeline, kept until the Edgewit
-  // pipeline has been soaked. The default (STORAGE=sqlite).
-  private async initSqlite(): Promise<void> {
-    this.validateEnvironment();
-    console.log("🗃️ Initializing database...");
-    const database = new Database(process.env.DB_PATH || "data/ruuvi.db");
-    await database.initialize();
-    this.database = database;
-    this.sensorService = new SensorService(database);
-    this.mqttClient = new MQTTClient();
-    this.webServer = new WebServer(database, this.sensorService);
-    this.setupMqttHandlers(this.mqttClient, database);
   }
 
   private async retryUntilReady(
@@ -109,23 +97,6 @@ class RuuviServer {
         console.warn(`${name} not ready (${String(error)}), retrying...`);
         await new Promise((resolve) => setTimeout(resolve, STARTUP_RETRY_MS));
       }
-    }
-  }
-
-  private validateEnvironment(): void {
-    // const requiredVars = ["MQTT_HOST", "MQTT_PORT", "MQTT_USER", "MQTT_PASS"];
-    // const missing = requiredVars.filter((varName) => !process.env[varName]);
-
-    // if (missing.length > 0) {
-    //   throw new Error(
-    //     `Missing required environment variables: ${missing.join(", ")}`,
-    //   );
-    // }
-
-    if (process.env.MQTT_PASS === "GENERATED_DURING_SETUP") {
-      throw new Error(
-        "MQTT password not configured. Please run setup script first.",
-      );
     }
   }
 
@@ -155,28 +126,6 @@ class RuuviServer {
     });
   }
 
-  private setupMqttHandlers(mqttClient: MQTTClient, database: Database): void {
-    mqttClient.on("sensorData", (sensorData: SensorDataEvent) => {
-      const invalid = findInvalidField(
-        sensorData,
-        Math.floor(Date.now() / 1000),
-      );
-      if (invalid) {
-        console.warn(`Invalid sensor data (${invalid}), ignoring`);
-        return;
-      }
-      try {
-        database.saveSensorData(sensorData);
-        this.webServer.broadcastToClients(sensorData);
-      } catch (error) {
-        console.error("Error processing sensor data:", error);
-      }
-    });
-    mqttClient.on("error", (error) => {
-      console.error("🔴 MQTT error:", error);
-    });
-  }
-
   private shutdown(exitCode: number = 0): void {
     if (this.isShuttingDown) {
       return;
@@ -185,32 +134,22 @@ class RuuviServer {
     this.isShuttingDown = true;
     console.log("🔄 Shutting down server...");
 
-    // Close components gracefully
     try {
-      this.mqttClient?.disconnect();
-      void this.ingester?.stop();
-    } catch (error) {
-      console.error("Error disconnecting MQTT client:", error);
-    }
-
-    try {
-      if (this.webServer) {
-        this.webServer.close();
-      }
+      this.webServer?.close();
     } catch (error) {
       console.error("Error closing web server:", error);
     }
 
-    try {
-      if (this.database) {
-        this.database.close();
-      }
-    } catch (error) {
-      console.error("Error closing database:", error);
-    }
-
-    console.log("Server shutdown complete");
-    process.exit(exitCode);
+    // Finish the batch in hand, then close NATS; unacked messages are
+    // redelivered on the next start.
+    setTimeout(() => process.exit(exitCode), 10_000).unref();
+    void (this.ingester?.stop() ?? Promise.resolve())
+      .then(() => this.connection?.drain())
+      .catch((error) => console.error("Error closing NATS:", error))
+      .finally(() => {
+        console.log("Server shutdown complete");
+        process.exit(exitCode);
+      });
   }
 }
 

@@ -3,17 +3,6 @@ import { afterAll, beforeAll, vi } from "vitest";
 // Mock environment variables for testing
 process.env.NODE_ENV = "test";
 
-// Mock mqtt module to prevent actual MQTT connections
-vi.mock("mqtt", () => ({
-  connect: vi.fn(() => ({
-    on: vi.fn(),
-    subscribe: vi.fn(),
-    publish: vi.fn(),
-    end: vi.fn(),
-    removeAllListeners: vi.fn(),
-  })),
-}));
-
 // Mock ws module to prevent actual WebSocket server creation
 vi.mock("ws", () => ({
   WebSocketServer: vi.fn().mockImplementation(() => ({

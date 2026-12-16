@@ -1,29 +1,33 @@
 import { EventEmitter } from "events";
-import { connect, nanos, type NatsConnection } from "@nats-io/transport-node";
+import { nanos, type NatsConnection } from "@nats-io/transport-node";
 import {
   AckPolicy,
+  DeliverPolicy,
   DiscardPolicy,
   StorageType,
   StoreCompression,
   jetstream,
   jetstreamManager,
+  type Consumer,
   type JsMsg,
   type StreamConfig,
 } from "@nats-io/jetstream";
 import type { ExtendedSensorReading } from "@ruuvi-home/shared";
 import type { PipelineConfig } from "../config.js";
 import type { EdgewitStore } from "../edgewit/edgewit-store.js";
+import { retentionStart } from "../edgewit/readings-index.js";
 import {
   decisionFor,
   planBatch,
   type Decision,
   type IncomingMessage,
 } from "./batch-plan.js";
-import { Sampler } from "./sampler.js";
 
 // Reads Ruuvi Gateway messages from a JetStream stream (fed by the NATS
-// server's MQTT listener) and writes them to Edgewit. A message is acked only
-// after Edgewit has stored the reading, so nothing acknowledged is lost.
+// server's MQTT listener) and writes every reading to Edgewit. A message is
+// acked only after Edgewit has stored the reading, so nothing acknowledged is
+// lost. The stream is the source of truth: a new consumer starts from its
+// first message, which is how Edgewit is rebuilt (cli/reindex.ts).
 //
 // Events: "stored" (ExtendedSensorReading) for each newly stored reading.
 
@@ -35,7 +39,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export interface IngestStats {
   stored: number;
   duplicates: number;
-  sampledOut: number;
+  skipped: number; // gateway status messages and readings past retention
   terminated: number;
   retried: number;
   lastStoredAt: number | null; // epoch ms
@@ -57,14 +61,12 @@ export function streamConfig(
 }
 
 export class NatsIngester extends EventEmitter {
-  private connection: NatsConnection | null = null;
   private running = false;
-  private indicesMissing = false;
-  private readonly sampler: Sampler;
+  private stopped: Promise<void> = Promise.resolve();
   readonly stats: IngestStats = {
     stored: 0,
     duplicates: 0,
-    sampledOut: 0,
+    skipped: 0,
     terminated: 0,
     retried: 0,
     lastStoredAt: null,
@@ -72,25 +74,18 @@ export class NatsIngester extends EventEmitter {
   };
 
   constructor(
+    private readonly connection: NatsConnection,
     private readonly config: PipelineConfig,
     private readonly store: EdgewitStore,
   ) {
     super();
-    this.sampler = new Sampler(config.ingest.sampleSeconds);
   }
 
   async start(): Promise<void> {
     const { nats } = this.config;
-    this.connection = await connect({
-      servers: nats.servers,
-      name: "ruuvi-home-ingester",
-      maxReconnectAttempts: -1,
-      ...(nats.user ? { user: nats.user } : {}),
-      ...(nats.pass ? { pass: nats.pass } : {}),
-    });
     await this.ensureStreamAndConsumer();
     this.running = true;
-    void this.loop();
+    this.stopped = this.loop();
     console.log(
       `Ingesting ${nats.subjects.join(",")} from stream ${nats.stream}`,
     );
@@ -98,7 +93,7 @@ export class NatsIngester extends EventEmitter {
 
   private async ensureStreamAndConsumer(): Promise<void> {
     const { nats } = this.config;
-    const jsm = await jetstreamManager(this.connection!);
+    const jsm = await jetstreamManager(this.connection);
     const wanted = streamConfig(nats);
     try {
       await jsm.streams.info(nats.stream);
@@ -111,6 +106,7 @@ export class NatsIngester extends EventEmitter {
     }
     await jsm.consumers.add(nats.stream, {
       durable_name: nats.consumer,
+      deliver_policy: DeliverPolicy.All,
       ack_policy: AckPolicy.Explicit,
       ack_wait: nanos(ACK_WAIT_MS),
       max_ack_pending: this.config.ingest.batchSize * 4,
@@ -119,15 +115,19 @@ export class NatsIngester extends EventEmitter {
 
   private async loop(): Promise<void> {
     const { nats, ingest } = this.config;
-    const consumer = await jetstream(this.connection!).consumers.get(
-      nats.stream,
-      nats.consumer,
-    );
+    let consumer: Consumer | null = null;
+    let failed = false;
     while (this.running) {
       try {
-        if (this.indicesMissing) {
-          await this.store.ensureIndices();
-          this.indicesMissing = false;
+        if (!consumer) {
+          if (failed) {
+            // The stream or the consumer may have been deleted.
+            await this.ensureStreamAndConsumer();
+          }
+          consumer = await jetstream(this.connection).consumers.get(
+            nats.stream,
+            nats.consumer,
+          );
         }
         const batch = await consumer.fetch({
           max_messages: ingest.batchSize,
@@ -140,8 +140,10 @@ export class NatsIngester extends EventEmitter {
         if (messages.length > 0) {
           await this.handle(messages);
         }
-        this.stats.consumerPending = (await consumer.info(true)).num_pending;
+        this.stats.consumerPending = (await consumer.info()).num_pending;
       } catch (error) {
+        consumer = null;
+        failed = true;
         if (this.running) {
           console.error("Ingest loop error, retrying:", String(error));
           await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
@@ -156,7 +158,11 @@ export class NatsIngester extends EventEmitter {
       data: m.data,
       storedAtSeconds: Math.floor(Number(m.info.timestampNanos) / 1e9),
     }));
-    const plan = planBatch(incoming, this.sampler);
+    const oldestKept = retentionStart(
+      Math.floor(Date.now() / 1000),
+      this.config.edgewit.retentionMonths,
+    );
+    const plan = planBatch(incoming, oldestKept);
 
     for (const { message, decision, reason } of plan.decided) {
       if (decision === "term") {
@@ -164,7 +170,7 @@ export class NatsIngester extends EventEmitter {
           `Dropping message on ${incoming[message]!.subject}: ${reason}`,
         );
       } else {
-        this.stats.sampledOut++;
+        this.stats.skipped++;
       }
       this.apply(messages[message]!, decision);
     }
@@ -184,12 +190,6 @@ export class NatsIngester extends EventEmitter {
       const { message, reading } = plan.writes[i]!;
       const decision = decisionFor(result);
       this.count(result.outcome, reading);
-      if (
-        result.outcome === "retry" &&
-        result.reason?.includes("index_not_found")
-      ) {
-        this.indicesMissing = true;
-      }
       if (decision === "term") {
         console.warn(`Edgewit rejected ${reading.sensorMac}: ${result.reason}`);
       }
@@ -220,11 +220,9 @@ export class NatsIngester extends EventEmitter {
     }
   }
 
+  // Finishes the batch in hand; the connection belongs to the caller.
   async stop(): Promise<void> {
     this.running = false;
-    if (this.connection) {
-      await this.connection.drain();
-      this.connection = null;
-    }
+    await this.stopped;
   }
 }

@@ -2,7 +2,8 @@ import type { ExtendedSensorReading } from "@ruuvi-home/shared";
 
 // Readings live in one Edgewit index per UTC month: `<prefix>-YYYY.MM`.
 // Whole months are deleted to enforce retention, because Edgewit has no
-// delete-by-query yet, and it never creates an index on write.
+// index lifecycle policies or delete-by-query, and it never creates an index
+// on write: the ingester creates each month's index before writing to it.
 
 export const DEFAULT_READINGS_PREFIX = "ruuvi-readings";
 
@@ -62,6 +63,19 @@ export function indicesToEnsure(prefix: string, nowSeconds: number): string[] {
     readingsIndexName(prefix, nowSeconds),
     readingsIndexName(prefix, nextMonth / 1000),
   ];
+}
+
+// Start (epoch seconds) of the oldest month the retention window keeps.
+// Readings older than this are not stored: their index would be deleted.
+export function retentionStart(
+  nowSeconds: number,
+  retentionMonths: number,
+): number {
+  const now = new Date(nowSeconds * 1000);
+  return (
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - retentionMonths, 1) /
+    1000
+  );
 }
 
 // Indices whose whole month ended more than `retentionMonths` ago.

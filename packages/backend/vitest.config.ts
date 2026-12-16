@@ -17,7 +17,6 @@ export default defineConfig({
         "tests/**",
         "**/*.d.ts",
         "**/*.config.*",
-        "**/migrations/**",
       ],
     },
     testTimeout: 10000,

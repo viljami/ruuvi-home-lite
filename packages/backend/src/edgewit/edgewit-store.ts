@@ -1,11 +1,11 @@
-import type { ExtendedSensorReading, SensorName } from "@ruuvi-home/shared";
+import type { ExtendedSensorReading } from "@ruuvi-home/shared";
 import type { TimeRange } from "@ruuvi-home/shared";
 import {
   parseTimeRange,
   previousBucketStart,
   type AggregatedDataRow,
   type LatestSensorReading,
-  type SensorStore,
+  type ReadingStore,
 } from "../sensor-store.js";
 import { EdgewitClient } from "./client.js";
 import { bulkBody, parseBulkResponse, type BulkItemResult } from "./bulk.js";
@@ -17,28 +17,27 @@ import {
   readingsPattern,
 } from "./readings-index.js";
 import {
-  SENSOR_NAMES_INDEX_BODY,
   aggregatedQuery,
   knownSensorsQuery,
   newestReadingQuery,
   parseAggregated,
   parseKnownSensors,
   parseNewestReading,
-  parseSensorNames,
-  sensorNamesQuery,
-  setSensorNameUpdate,
 } from "./queries.js";
 
 export interface EdgewitStoreOptions {
   readingsPrefix: string;
-  sensorNamesIndex: string;
   now?: () => number; // epoch seconds, for tests
 }
 
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 
-export class EdgewitStore implements SensorStore {
+// Edgewit holds only data rebuilt from the JetStream stream: delete its
+// indices and replay the stream to rebuild it (see cli/reindex.ts).
+export class EdgewitStore implements ReadingStore {
   private readonly now: () => number;
+  // Readings indices known to exist, so writes skip the existence check.
+  private readonly knownIndices = new Set<string>();
 
   constructor(
     private readonly client: EdgewitClient,
@@ -47,71 +46,90 @@ export class EdgewitStore implements SensorStore {
     this.now = options.now ?? nowSeconds;
   }
 
-  // Creates the sensor-names index and this and next month's readings
-  // indices if missing. Safe to call repeatedly.
+  // Creates this and next month's readings indices if missing, so a month
+  // boundary never waits on index creation. Safe to call repeatedly.
   async ensureIndices(): Promise<void> {
-    await this.ensureIndex(
-      this.options.sensorNamesIndex,
-      SENSOR_NAMES_INDEX_BODY,
-    );
     for (const name of indicesToEnsure(
       this.options.readingsPrefix,
       this.now(),
     )) {
-      await this.ensureIndex(name, READINGS_INDEX_BODY);
+      await this.ensureIndex(name);
     }
   }
 
-  // For backfills that write into past months.
-  async ensureReadingsIndexFor(epochSeconds: number): Promise<void> {
-    await this.ensureIndex(
-      readingsIndexName(this.options.readingsPrefix, epochSeconds),
-      READINGS_INDEX_BODY,
-    );
-  }
-
-  private async ensureIndex(name: string, body: unknown): Promise<void> {
-    const exists = await this.client.send("HEAD", `/${name}`);
-    if (exists.status === 200) {
+  private async ensureIndex(name: string): Promise<void> {
+    if (this.knownIndices.has(name)) {
       return;
     }
-    // A concurrent creator may win the race; that is fine.
-    await this.client.expect("PUT", `/${name}`, body, [400]);
+    const exists = await this.client.send("HEAD", `/${name}`);
+    if (exists.status !== 200) {
+      // A concurrent creator may win the race; that is fine.
+      await this.client.expect("PUT", `/${name}`, READINGS_INDEX_BODY, [400]);
+    }
+    this.knownIndices.add(name);
   }
 
-  // Writes readings; one result per reading, in order.
+  // Writes readings; one result per reading, in order. Creates the monthly
+  // index of each reading first: a replay writes into past months.
   async writeReadings(
     readings: ExtendedSensorReading[],
   ): Promise<BulkItemResult[]> {
     if (readings.length === 0) {
       return [];
     }
+    const months = new Set(
+      readings.map((r) =>
+        readingsIndexName(this.options.readingsPrefix, r.timestamp),
+      ),
+    );
+    for (const name of months) {
+      await this.ensureIndex(name);
+    }
     const response = await this.client.expect(
       "POST",
       "/_bulk",
       bulkBody(this.options.readingsPrefix, readings),
     );
-    return parseBulkResponse(response.body, readings.length);
+    const results = parseBulkResponse(response.body, readings.length);
+    if (results.some((r) => r.reason?.includes("index_not_found"))) {
+      this.knownIndices.clear(); // deleted under us; check again next time
+    }
+    return results;
   }
 
   // Deletes whole monthly indices older than the retention window.
   async deleteExpiredIndices(retentionMonths: number): Promise<string[]> {
+    const expired = indicesPastRetention(
+      this.options.readingsPrefix,
+      await this.readingsIndices(),
+      this.now(),
+      retentionMonths,
+    );
+    await this.deleteIndices(expired);
+    return expired;
+  }
+
+  // Deletes every readings index, before a replay of the stream rebuilds them.
+  async deleteAllReadingsIndices(): Promise<string[]> {
+    const all = await this.readingsIndices();
+    await this.deleteIndices(all);
+    return all;
+  }
+
+  private async readingsIndices(): Promise<string[]> {
     const pattern = readingsPattern(this.options.readingsPrefix);
     const response = await this.client.expect(
       "GET",
       `/_cat/indices/${pattern}?format=json`,
     );
-    const existing = (response.body ?? []).map((row: any) => String(row.index));
-    const expired = indicesPastRetention(
-      this.options.readingsPrefix,
-      existing,
-      this.now(),
-      retentionMonths,
-    );
-    for (const name of expired) {
-      await this.client.expect("DELETE", `/${name}`);
+    return (response.body ?? []).map((row: any) => String(row.index));
+  }
+
+  private async deleteIndices(names: string[]): Promise<void> {
+    for (const name of names) {
+      await this.client.expect("DELETE", `/${name}`, undefined, [404]);
+      this.knownIndices.delete(name);
     }
-    return expired;
   }
 
   async getAggregatedHistoricalData(
@@ -147,32 +165,6 @@ export class EdgewitStore implements SensorStore {
     return readings.filter((r): r is LatestSensorReading => r !== null);
   }
 
-  async getSensorNames(): Promise<SensorName[]> {
-    const response = await this.client.expect(
-      "POST",
-      `/${this.options.sensorNamesIndex}/_search`,
-      sensorNamesQuery(),
-    );
-    return parseSensorNames(response.body);
-  }
-
-  async setSensorName(sensorMac: string, customName: string): Promise<void> {
-    await this.client.expect(
-      "POST",
-      `/${this.options.sensorNamesIndex}/_update/${encodeURIComponent(sensorMac)}?refresh=true`,
-      setSensorNameUpdate(sensorMac, customName, this.now()),
-    );
-  }
-
-  async deleteSensorName(sensorMac: string): Promise<void> {
-    await this.client.expect(
-      "DELETE",
-      `/${this.options.sensorNamesIndex}/_doc/${encodeURIComponent(sensorMac)}?refresh=true`,
-      undefined,
-      [404],
-    );
-  }
-
   async isHealthy(): Promise<boolean> {
     try {
       const response = await this.client.send("GET", "/_cluster/health");
@@ -180,10 +172,6 @@ export class EdgewitStore implements SensorStore {
     } catch {
       return false;
     }
-  }
-
-  close(): void {
-    // HTTP client keeps no connection state to close.
   }
 
   private search(body: unknown) {

@@ -5,6 +5,7 @@ import {
   readingDocument,
   readingId,
   readingsIndexName,
+  retentionStart,
 } from "../src/edgewit/readings-index.js";
 
 const at = (iso: string) => Date.parse(iso) / 1000;
@@ -58,6 +59,20 @@ describe("monthly readings indices", () => {
       ).toEqual(expected);
     },
   );
+});
+
+describe("retention start", () => {
+  it("is the first day of the oldest month the retention job keeps", () => {
+    const now = at("2026-12-15T00:00:00Z");
+    expect(retentionStart(now, 36)).toBe(at("2023-12-01T00:00:00Z"));
+    expect(retentionStart(at("2027-01-01T00:00:00Z"), 1)).toBe(
+      at("2026-12-01T00:00:00Z"),
+    );
+    // Its month survives the retention job; the month before does not.
+    expect(indicesPastRetention("r", ["r-2023.11", "r-2023.12"], now, 36)).toEqual(
+      ["r-2023.11"],
+    );
+  });
 });
 
 describe("reading documents", () => {

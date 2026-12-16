@@ -1,9 +1,8 @@
 import { RuuviDecoder } from "./ruuvi-decoder.js";
 import type { ExtendedSensorReading } from "@ruuvi-home/shared";
 
-// Parses one Ruuvi Gateway message into a sensor reading.
-// Shared by the legacy MQTT client and the NATS JetStream ingester, so both
-// paths accept exactly the same payloads.
+// Parses one Ruuvi Gateway message, as stored in the JetStream stream, into
+// a sensor reading.
 
 const MAX_MESSAGE_BYTES = 8192;
 const MAX_TOPIC_LENGTH = 256;
@@ -12,6 +11,7 @@ const RUUVI_MANUFACTURER_MARKER = "9904"; // 0x0499, little endian
 const RUUVI_PAYLOAD_HEX_LENGTH = 48; // data format 5: 24 bytes
 
 export type ParseFailure =
+  | "gateway-status"
   | "too-large"
   | "bad-topic"
   | "bad-json"
@@ -22,6 +22,9 @@ export type ParseFailure =
 export type ParseResult =
   | { ok: true; reading: ExtendedSensorReading }
   | { ok: false; reason: ParseFailure };
+
+// The gateway's own online/offline messages: `<prefix>/gw_status`.
+const GATEWAY_STATUS_TOPIC = "gw_status";
 
 // Accepts an MQTT topic (`ruuvi/<gw>/<tag>`) or the NATS subject the NATS
 // MQTT server turns it into (`ruuvi.<gw>.<tag>`).
@@ -68,6 +71,9 @@ export function parseGatewayMessage(
   }
   if (!isValidTopic(topicOrSubject)) {
     return { ok: false, reason: "bad-topic" };
+  }
+  if (topicParts(topicOrSubject).at(-1) === GATEWAY_STATUS_TOPIC) {
+    return { ok: false, reason: "gateway-status" };
   }
 
   let gateway: unknown;

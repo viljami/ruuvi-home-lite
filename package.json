@@ -1,7 +1,7 @@
 {
   "name": "ruuvi-home-lite",
   "version": "1.0.0",
-  "description": "Minimal Ruuvi sensor data visualization - Monorepo",
+  "description": "Ruuvi sensor dashboard on NATS JetStream and Edgewit - monorepo",
   "private": true,
   "type": "module",
   "workspaces": [
@@ -30,11 +30,7 @@
     "lint:fix": "eslint \"packages/**/*.ts\" --fix",
     "start": "npm run build:backend && npm run start --experimental-specifier-resolution=node --workspace=@ruuvi-home/backend",
     "preview": "npm run preview --workspace=@ruuvi-home/frontend",
-    "migrate": "npm run migrate --workspace=@ruuvi-home/backend",
-    "migrate:status": "npm run migrate:status --workspace=@ruuvi-home/backend",
-    "migrate:health": "npm run migrate:health --workspace=@ruuvi-home/backend",
-    "docker:build": "docker build -t ruuvi-home-lite .",
-    "docker:run": "docker run -p 3001:3001 -p 3000:3000 ruuvi-home-lite"
+    "reindex": "npm run reindex --workspace=@ruuvi-home/backend"
   },
   "devDependencies": {
     "@ruuvi-home/backend": "^1.0.0",
@@ -61,8 +57,10 @@
     "sensor",
     "iot",
     "mqtt",
-    "typescript",
-    "monorepo"
+    "nats",
+    "jetstream",
+    "edgewit",
+    "typescript"
   ],
   "author": "",
   "license": "MIT"
