@@ -1,76 +1,31 @@
 import { describe, expect, it } from "vitest";
 import {
-  indicesPastRetention,
-  indicesToEnsure,
   readingDocument,
   readingId,
-  readingsIndexName,
+  readingsIndexBody,
+  retentionSettings,
   retentionStart,
 } from "../src/edgewit/readings-index.js";
 
-const at = (iso: string) => Date.parse(iso) / 1000;
-
-describe("monthly readings indices", () => {
-  it("names the index by UTC month", () => {
-    expect(readingsIndexName("r", at("2026-12-31T23:59:59Z"))).toBe(
-      "r-2026.12",
-    );
-    expect(readingsIndexName("r", at("2027-01-01T00:00:00Z"))).toBe(
-      "r-2027.01",
-    );
+describe("readings index", () => {
+  it("expires readings by their timestamp after the retention days", () => {
+    const body: any = readingsIndexBody(1095);
+    expect(body.settings).toMatchObject({
+      "index.data.retention": "1095",
+      "index.timestamp_field": "timestamp",
+    });
+    expect(body.mappings.properties.timestamp).toEqual({
+      type: "date",
+      format: "epoch_second",
+    });
+    expect(body.mappings.dynamic).toBe("strict");
+    expect(retentionSettings(30)).toEqual({ "index.data.retention": "30" });
   });
 
-  it("ensures the current and the next month, across a year end", () => {
-    expect(indicesToEnsure("r", at("2026-12-15T12:00:00Z"))).toEqual([
-      "r-2026.12",
-      "r-2027.01",
-    ]);
-  });
-
-  it.each([
-    // now, retention months, expected deletions
-    ["2026-12-15T00:00:00Z", 36, ["r-2023.10", "r-2023.11"]],
-    ["2027-01-01T00:00:00Z", 36, ["r-2023.10", "r-2023.11", "r-2023.12"]],
-    [
-      "2026-12-15T00:00:00Z",
-      1,
-      ["r-2023.10", "r-2023.11", "r-2023.12", "r-2026.10"],
-    ],
-  ])(
-    "at %s with %i months keeps every month that ended within the window",
-    (now, months, expected) => {
-      const existing = [
-        "r-2023.10",
-        "r-2023.11",
-        "r-2023.12",
-        "r-2026.10",
-        "r-2026.11",
-        "r-2026.12",
-        "other-2000.01",
-        "r-backup",
-      ];
-      expect(
-        indicesPastRetention(
-          "r",
-          existing,
-          at(now as string),
-          months as number,
-        ),
-      ).toEqual(expected);
-    },
-  );
-});
-
-describe("retention start", () => {
-  it("is the first day of the oldest month the retention job keeps", () => {
-    const now = at("2026-12-15T00:00:00Z");
-    expect(retentionStart(now, 36)).toBe(at("2023-12-01T00:00:00Z"));
-    expect(retentionStart(at("2027-01-01T00:00:00Z"), 1)).toBe(
-      at("2026-12-01T00:00:00Z"),
-    );
-    // Its month survives the retention job; the month before does not.
-    expect(indicesPastRetention("r", ["r-2023.11", "r-2023.12"], now, 36)).toEqual(
-      ["r-2023.11"],
+  it("starts the retention window whole days before now", () => {
+    expect(retentionStart(1_000_000_000, 1)).toBe(1_000_000_000 - 86_400);
+    expect(retentionStart(1_000_000_000, 1095)).toBe(
+      1_000_000_000 - 1095 * 86_400,
     );
   });
 });

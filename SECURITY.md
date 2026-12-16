@@ -54,7 +54,7 @@ If you discover a security vulnerability in Ruuvi Home Lite, please report it re
 - **Local storage**: readings stay on this machine, in the JetStream stream
   and in Edgewit.
 - **No cloud dependencies**: the system runs entirely offline.
-- **Data retention**: 3 years by default in both stores (`RETENTION_MONTHS`,
+- **Data retention**: 3 years by default in both stores (`RETENTION_DAYS`,
   `JETSTREAM_MAX_AGE_DAYS`).
 
 ## Security Considerations
@@ -114,7 +114,7 @@ Run `npm audit` regularly to check for known vulnerabilities in dependencies.
 ### Data Minimization
 
 - Sensor readings and MAC addresses only; no personal information
-- Configurable retention in both stores (`RETENTION_MONTHS`,
+- Configurable retention in both stores (`RETENTION_DAYS`,
   `JETSTREAM_MAX_AGE_DAYS`)
 
 ## Security Updates

@@ -7,7 +7,9 @@ import { ConfigError, loadPipelineConfig } from "../src/config.js";
 describe("loadPipelineConfig", () => {
   it("defaults to 3-year retention in both stores", () => {
     const config = loadPipelineConfig({});
-    expect(config.edgewit.retentionMonths).toBe(36);
+    expect(config.edgewit.retentionDays).toBe(1095);
+    expect(config.edgewit.readingsIndex).toBe("ruuvi-readings");
+    expect(config.edgewit.hourlyIndex).toBe("ruuvi-hourly");
     expect(config.nats.maxAgeDays).toBe(1095);
     expect(config.nats.subjects).toEqual(["ruuvi.>"]);
     expect(config.nats.namesBucket).toBe("ruuvi_sensor_names");
@@ -25,11 +27,14 @@ describe("loadPipelineConfig", () => {
   });
 
   it.each([
-    ["RETENTION_MONTHS", "0"],
+    ["RETENTION_DAYS", "0"],
+    ["RETENTION_DAYS", "3651"],
     ["JETSTREAM_MAX_AGE_DAYS", "1.5"],
     ["INGEST_BATCH_SIZE", "0"],
     ["NATS_NAMES_BUCKET", "sensor.names"],
-    ["EDGEWIT_HOURLY_PREFIX", "ruuvi-readings-hourly"],
+    ["EDGEWIT_HOURLY_INDEX", "ruuvi-readings"],
+    ["EDGEWIT_READINGS_INDEX", "Ruuvi"],
+    ["EDGEWIT_READINGS_INDEX", "a/b"],
   ])("rejects %s=%s", (name, value) => {
     expect(() => loadPipelineConfig({ [name]: value })).toThrow(ConfigError);
   });

@@ -30,8 +30,7 @@ export interface Plan {
 }
 
 // `oldestKeptSeconds`: readings before it are past retention. A replay of
-// the stream skips them instead of recreating months the retention job
-// already deleted.
+// the stream skips them instead of writing what Edgewit would expire.
 export function planBatch(
   messages: IncomingMessage[],
   oldestKeptSeconds: number,

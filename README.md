@@ -72,7 +72,8 @@ Ruuvi Gateway --MQTT--> NATS (MQTT listener, port 1883)
                          |  stream RUUVI: every message, 3 years
                          |  bucket ruuvi_sensor_names: sensor names
                          v
-                      backend --_bulk--> Edgewit (monthly indices, 3 years)
+                      backend --_bulk--> Edgewit (one index, 3-year retention,
+                         |                        hourly rollup job)
                          |
                          v
                       dashboard (port 3000): Edgewit queries + live WebSocket
@@ -122,13 +123,15 @@ Gaps can be counted from each tag's `measurementSequence`.
 | Store | Default | How it expires |
 | --- | --- | --- |
 | JetStream stream `RUUVI` | 3 years (`JETSTREAM_MAX_AGE_DAYS=1095`) | NATS drops messages older than `max_age`. With `JETSTREAM_MAX_BYTES`, the oldest messages go first when the stream is full. |
-| Edgewit readings and rollups | 36 months (`RETENTION_MONTHS=36`) | Readings go into one index per UTC month, `ruuvi-readings-YYYY.MM`, and hourly rollups into `ruuvi-hourly-YYYY.MM`. A daily job deletes the months that fell out of the window. |
+| Edgewit readings | 3 years (`RETENTION_DAYS=1095`) | Every reading is in one index, `ruuvi-readings`, with the setting `index.data.retention`. Edgewit deletes readings older than that by their `timestamp` about once an hour, dropping whole old segments. |
 
-OpenSearch does this with Index State Management: a policy deletes an index
-once it reaches a set age, usually with rollover and aliases. Edgewit has no
-ISM, rollover, aliases or `_delete_by_query` yet, so the backend deletes whole
-monthly indices itself. A replay skips readings older than the retention
-window instead of creating months that would be deleted again.
+`index.data.retention` comes from Amazon OpenSearch Serverless time-series
+collections; open-source OpenSearch would need an Index State Management
+policy and one index per period instead. The backend applies
+`RETENTION_DAYS` to the index at every start, so a changed value takes effect
+at Edgewit's next sweep. A replay skips readings older than the window
+instead of writing what Edgewit would delete. The hourly rollups are small
+(about 175,000 documents a year for 20 tags) and are kept.
 
 ## Dashboard views
 
@@ -143,12 +146,22 @@ window instead of creating months that would be deleted again.
 Each point shows the average, minimum and maximum of the readings in its
 bucket. A day holds about 1.35 million readings for 20 tags, and Edgewit
 aggregates about 7 to 8 million readings per second, so the long views read
-hourly rollups instead (`ruuvi-hourly-YYYY.MM`): one document per sensor per
-hour with the count, sum, minimum and maximum of temperature and humidity.
-The backend rolls up the hours that got new readings every 10 seconds, and at
-startup it compares readings and rollups hour by hour, so a crash or a replay
-leaves no stale hour. Averages from rollups are weighted by the readings in
-each hour, so they equal the averages of the readings.
+hourly rollups. An Edgewit index rollup job (OpenSearch's `_plugins/_rollup`)
+keeps one document per sensor per hour, with the minimum, maximum and average
+of temperature and humidity, in the index `ruuvi-hourly`. Edgewit answers the
+same aggregation on that index from those summaries.
+
+- **The job rolls up an hour 6 hours after it ended**, once, and the long
+  views read the readings after the job's watermark directly and join the
+  bucket that straddles it. So the newest points are always exact, and each
+  long-view query reads at most about 7 hours of readings.
+- **Late readings rebuild the rollups.** A reading stored for an hour the job
+  already rolled up (ingest stalled for more than 6 hours) makes the backend
+  delete the job and its index and create them again once ingest has caught
+  up, which rolls up everything again.
+- **The job is created only once ingest has caught up** with the stream, so
+  a replay is complete before the job passes over its hours. Until then the
+  long views read every reading and are slower.
 
 ## Rebuild Edgewit from the stream
 
@@ -156,11 +169,15 @@ each hour, so they equal the averages of the readings.
 sudo bash /opt/ruuvi-home-lite/install.sh --reindex   # or `make reindex` in a clone
 ```
 
-This stops the app, deletes every readings and rollup index and the stream's
-ingest consumer, and starts the app again. The app then creates the consumer
-from the first message, writes every reading back and rolls them up. Sensor
-names are kept. Progress shows in `GET /api/health` as
-`ingest.consumerPending` and `rollupPendingHours`.
+This stops the app, deletes the rollup job, the readings and rollup indices
+and the stream's ingest consumer, and starts the app again. The app then
+creates the consumer from the first message and writes every reading back;
+once it has caught up, it creates the rollup job, which rolls up everything.
+Sensor names are kept. Progress shows in `GET /api/health` as
+`ingest.consumerPending` and `rollups.watermark`.
+
+An app that finds the monthly indices of earlier versions
+(`ruuvi-readings-YYYY.MM`) does the same by itself at startup.
 
 ## Disk use
 
@@ -192,7 +209,7 @@ Image versions are pinned in `docker-compose.yml`; `EDGEWIT_IMAGE` and
 | `JETSTREAM_MAX_FILE_STORE` | `200G` | Disk JetStream may use in total |
 | `JETSTREAM_MAX_BYTES` | `-1` | Cap for the `RUUVI` stream in bytes (-1 = none) |
 | `JETSTREAM_MAX_AGE_DAYS` | `1095` | Days of messages kept in the stream (0 = forever) |
-| `RETENTION_MONTHS` | `36` | Months of readings kept in Edgewit |
+| `RETENTION_DAYS` | `1095` | Days of readings kept in Edgewit (1 to 3650) |
 | `ADMIN_PASSWORD` | unset | Enables renaming sensors in the dashboard |
 
 The Edgewit token is in `secrets/edgewit_token`. Edgewit has no published
@@ -240,7 +257,7 @@ make dev                # watch mode
 
 | Package | Contents |
 | --- | --- |
-| `packages/backend` | NATS ingester, Edgewit queries, hourly rollups, retention job, WebSocket and HTTP server, `reindex` CLI |
+| `packages/backend` | NATS ingester, Edgewit queries, the rollup job's keeper, WebSocket and HTTP server, `reindex` CLI |
 | `packages/frontend` | Dashboard: custom elements and a canvas chart |
 | `packages/shared` | Types for sensor data and WebSocket messages |
 | `install.sh` | The installer; `scripts/e2e-install.sh` tests it end to end |

@@ -1,5 +1,5 @@
 import { readFileSync } from "fs";
-import { DEFAULT_READINGS_PREFIX } from "./edgewit/readings-index.js";
+import { DEFAULT_READINGS_INDEX } from "./edgewit/readings-index.js";
 
 // Settings for the NATS JetStream + Edgewit pipeline, from environment
 // variables. Secrets come from `*_FILE` paths or the environment, never from
@@ -10,9 +10,9 @@ export interface PipelineConfig {
     url: string;
     username: string;
     token: string | null;
-    readingsPrefix: string;
-    hourlyPrefix: string;
-    retentionMonths: number;
+    readingsIndex: string;
+    hourlyIndex: string;
+    retentionDays: number;
   };
   nats: {
     servers: string;
@@ -39,14 +39,31 @@ function integer(
   name: string,
   fallback: number,
   min: number,
+  max: number = Number.MAX_SAFE_INTEGER,
 ): number {
   const raw = env[name];
   if (raw === undefined || raw === "") {
     return fallback;
   }
   const value = Number(raw);
-  if (!Number.isInteger(value) || value < min) {
-    throw new ConfigError(`${name} must be an integer >= ${min}`);
+  if (!Number.isInteger(value) || value < min || value > max) {
+    throw new ConfigError(
+      max === Number.MAX_SAFE_INTEGER
+        ? `${name} must be an integer >= ${min}`
+        : `${name} must be an integer from ${min} to ${max}`,
+    );
+  }
+  return value;
+}
+
+// Lowercase letters, digits, - and _, not starting with - or _: a valid
+// OpenSearch index name that also needs no escaping in a URL path.
+function indexName(env: Env, name: string, fallback: string): string {
+  const value = env[name] || fallback;
+  if (!/^[a-z0-9][a-z0-9_-]*$/.test(value)) {
+    throw new ConfigError(
+      `${name} may hold only lowercase letters, digits, - and _`,
+    );
   }
   return value;
 }
@@ -65,16 +82,11 @@ export function loadPipelineConfig(env: Env = process.env): PipelineConfig {
   if (!/^[-\w]+$/.test(namesBucket)) {
     throw new ConfigError("NATS_NAMES_BUCKET may hold only letters, digits, - and _");
   }
-  const readingsPrefix = env.EDGEWIT_READINGS_PREFIX ?? DEFAULT_READINGS_PREFIX;
-  const hourlyPrefix = env.EDGEWIT_HOURLY_PREFIX ?? "ruuvi-hourly";
-  if (
-    hourlyPrefix.startsWith(`${readingsPrefix}-`) ||
-    readingsPrefix.startsWith(`${hourlyPrefix}-`) ||
-    hourlyPrefix === readingsPrefix
-  ) {
-    // Each is searched as `<prefix>-*`; neither may match the other.
+  const readingsIndex = indexName(env, "EDGEWIT_READINGS_INDEX", DEFAULT_READINGS_INDEX);
+  const hourlyIndex = indexName(env, "EDGEWIT_HOURLY_INDEX", "ruuvi-hourly");
+  if (hourlyIndex === readingsIndex) {
     throw new ConfigError(
-      "EDGEWIT_HOURLY_PREFIX and EDGEWIT_READINGS_PREFIX must not overlap",
+      "EDGEWIT_HOURLY_INDEX and EDGEWIT_READINGS_INDEX must differ",
     );
   }
   return {
@@ -82,9 +94,9 @@ export function loadPipelineConfig(env: Env = process.env): PipelineConfig {
       url: env.EDGEWIT_URL ?? "http://localhost:9200",
       username: env.EDGEWIT_USERNAME ?? "edgewit",
       token: secret(env, "EDGEWIT_TOKEN"),
-      readingsPrefix,
-      hourlyPrefix,
-      retentionMonths: integer(env, "RETENTION_MONTHS", 36, 1),
+      readingsIndex,
+      hourlyIndex,
+      retentionDays: integer(env, "RETENTION_DAYS", 1095, 1, 3650),
     },
     nats: {
       servers: env.NATS_URL ?? "nats://localhost:4222",

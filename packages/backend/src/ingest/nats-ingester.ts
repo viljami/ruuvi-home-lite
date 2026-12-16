@@ -160,7 +160,7 @@ export class NatsIngester extends EventEmitter {
     }));
     const oldestKept = retentionStart(
       Math.floor(Date.now() / 1000),
-      this.config.edgewit.retentionMonths,
+      this.config.edgewit.retentionDays,
     );
     const plan = planBatch(incoming, oldestKept);
 

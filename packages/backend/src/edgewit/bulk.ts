@@ -1,9 +1,5 @@
 import type { ExtendedSensorReading } from "@ruuvi-home/shared";
-import {
-  readingDocument,
-  readingId,
-  readingsIndexName,
-} from "./readings-index.js";
+import { readingDocument, readingId } from "./readings-index.js";
 
 // `_bulk` with `create` actions: a reading that is already stored answers 409,
 // which makes redelivery and duplicate gateways harmless.
@@ -15,7 +11,7 @@ export type ItemOutcome =
   | "rejected"; // the document itself is wrong (4xx): retrying cannot help
 
 export function bulkBody(
-  prefix: string,
+  index: string,
   readings: ExtendedSensorReading[],
 ): string {
   const lines: string[] = [];
@@ -23,7 +19,7 @@ export function bulkBody(
     lines.push(
       JSON.stringify({
         create: {
-          _index: readingsIndexName(prefix, reading.timestamp),
+          _index: index,
           _id: readingId(reading),
         },
       }),

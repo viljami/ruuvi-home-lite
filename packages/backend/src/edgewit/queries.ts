@@ -1,7 +1,6 @@
 import type { TimeRange } from "@ruuvi-home/shared";
 import {
   BUCKET_SECONDS,
-  TIME_RANGE_HOURS,
   type AggregatedDataRow,
   type LatestSensorReading,
 } from "../sensor-store.js";
@@ -21,20 +20,36 @@ function histogram(range: TimeRange): Record<string, unknown> {
   return { field: "timestamp", fixed_interval: `${BUCKET_SECONDS[range]}s` };
 }
 
-// Buckets for the whole range, or only those starting at or after
-// `sinceSeconds` (epoch seconds) for incremental updates.
+// A `timestamp` range in epoch seconds, [from, to). The format is explicit
+// because a rollup index maps its timestamp as a plain `date`, where a bare
+// number would be read as milliseconds.
+export function timestampRange(
+  from: number,
+  to?: number,
+): Record<string, unknown> {
+  return {
+    range: {
+      timestamp: {
+        gte: from,
+        ...(to === undefined ? {} : { lt: to }),
+        format: "epoch_second",
+      },
+    },
+  };
+}
+
+// Buckets of `range`'s width from `from` (epoch seconds) up to `to`, or to
+// the newest reading. The same body works on the readings index and on the
+// rollup index, which Edgewit answers from the hourly summaries.
 export function aggregatedQuery(
   range: TimeRange,
-  sinceSeconds?: number,
+  from: number,
+  to?: number,
 ): Record<string, unknown> {
   const stat = (kind: string, field: string) => ({ [kind]: { field } });
-  const gte =
-    sinceSeconds === undefined
-      ? `now-${TIME_RANGE_HOURS[range]}h`
-      : sinceSeconds;
   return {
     size: 0,
-    query: { range: { timestamp: { gte } } },
+    query: timestampRange(from, to),
     aggs: {
       sensors: {
         terms: { field: "sensorMac", size: MAX_SENSORS },
@@ -82,13 +97,55 @@ export function parseAggregated(body: any): AggregatedDataRow[] {
   );
 }
 
-// Step 1 of "latest reading per sensor": which sensors exist, and the
-// newest hour each has a rollup for. It reads the small hourly index, not
-// every reading. Edgewit has no `top_hits`, so step 2 asks for each sensor's
-// newest document from that hour on.
-export function knownSensorsQuery(): Record<string, unknown> {
+// Joins rows of the same sensor and bucket, such as a bucket that the
+// rollups cover in part and the newest readings in part: counts add up,
+// minimums and maximums combine, and averages are weighted by the counts.
+export function mergeRows(rows: AggregatedDataRow[]): AggregatedDataRow[] {
+  const merged = new Map<string, AggregatedDataRow>();
+  for (const row of rows) {
+    const key = `${row.sensorMac}@${row.timestamp}`;
+    const seen = merged.get(key);
+    merged.set(key, seen ? combine(seen, row) : { ...row });
+  }
+  return [...merged.values()].sort(
+    (a, b) =>
+      a.timestamp - b.timestamp || a.sensorMac.localeCompare(b.sensorMac),
+  );
+}
+
+function combine(a: AggregatedDataRow, b: AggregatedDataRow): AggregatedDataRow {
+  const n = a.dataPoints + b.dataPoints;
+  const weighted = (x: number | null, y: number | null): number | null => {
+    if (x === null || y === null) {
+      return x ?? y;
+    }
+    return round2((x * a.dataPoints + y * b.dataPoints) / n);
+  };
+  const pick = (
+    x: number | null,
+    y: number | null,
+    f: (...values: number[]) => number,
+  ): number | null => (x === null || y === null ? (x ?? y) : f(x, y));
+  return {
+    sensorMac: a.sensorMac,
+    timestamp: a.timestamp,
+    avgTemperature: weighted(a.avgTemperature, b.avgTemperature)!,
+    minTemperature: Math.min(a.minTemperature, b.minTemperature),
+    maxTemperature: Math.max(a.maxTemperature, b.maxTemperature),
+    avgHumidity: weighted(a.avgHumidity, b.avgHumidity),
+    minHumidity: pick(a.minHumidity, b.minHumidity, Math.min),
+    maxHumidity: pick(a.maxHumidity, b.maxHumidity, Math.max),
+    dataPoints: n,
+  };
+}
+
+// "Latest reading per sensor", step 1: the sensors that sent readings since
+// `from`, with the newest timestamp of each. Edgewit has no `top_hits`, so
+// step 2 asks for each sensor's newest document from that time on.
+export function recentSensorsQuery(from: number): Record<string, unknown> {
   return {
     size: 0,
+    query: timestampRange(from),
     aggs: {
       sensors: {
         terms: { field: "sensorMac", size: MAX_SENSORS },
@@ -98,17 +155,69 @@ export function knownSensorsQuery(): Record<string, unknown> {
   };
 }
 
-export function parseKnownSensors(
+export function parseRecentSensors(
   body: any,
 ): { sensorMac: string; since: number }[] {
-  return (body?.aggregations?.sensors?.buckets ?? [])
-    .map((bucket: any) => ({
-      sensorMac: String(bucket.key),
-      since: Math.floor(Number(bucket.latest?.value ?? 0) / 1000),
-    }))
-    .sort((a: { sensorMac: string }, b: { sensorMac: string }) =>
-      a.sensorMac.localeCompare(b.sensorMac),
-    );
+  return (body?.aggregations?.sensors?.buckets ?? []).map((bucket: any) => ({
+    sensorMac: String(bucket.key),
+    since: Math.floor(Number(bucket.latest?.value ?? 0) / 1000),
+  }));
+}
+
+// The sensors in the rollup index, before `to`.
+export function rolledUpSensorsQuery(to: number): Record<string, unknown> {
+  return {
+    size: 0,
+    query: timestampRange(0, to),
+    aggs: { sensors: { terms: { field: "sensorMac", size: MAX_SENSORS } } },
+  };
+}
+
+export function parseSensorKeys(body: any): string[] {
+  return (body?.aggregations?.sensors?.buckets ?? []).map((bucket: any) =>
+    String(bucket.key),
+  );
+}
+
+// For sensors that sent nothing since the rollups end: each one's newest
+// day with readings in the rollup index, before `to`.
+export function lastDayQuery(
+  macs: string[],
+  to: number,
+): Record<string, unknown> {
+  return {
+    size: 0,
+    query: {
+      bool: {
+        filter: [timestampRange(0, to), { terms: { sensorMac: macs } }],
+      },
+    },
+    aggs: {
+      sensors: {
+        terms: { field: "sensorMac", size: MAX_SENSORS },
+        aggs: {
+          days: { date_histogram: { field: "timestamp", fixed_interval: "1d" } },
+        },
+      },
+    },
+  };
+}
+
+export function parseLastDay(
+  body: any,
+): { sensorMac: string; since: number }[] {
+  return (body?.aggregations?.sensors?.buckets ?? []).flatMap((sensor: any) => {
+    const days = (sensor?.days?.buckets ?? []).filter((d: any) => d.doc_count);
+    const last = days[days.length - 1];
+    return last
+      ? [
+          {
+            sensorMac: String(sensor.key),
+            since: Math.floor(Number(last.key) / 1000),
+          },
+        ]
+      : [];
+  });
 }
 
 export function newestReadingQuery(
@@ -120,10 +229,7 @@ export function newestReadingQuery(
     sort: [{ timestamp: "desc" }],
     query: {
       bool: {
-        filter: [
-          { term: { sensorMac } },
-          { range: { timestamp: { gte: sinceSeconds } } },
-        ],
+        filter: [{ term: { sensorMac } }, timestampRange(sinceSeconds)],
       },
     },
   };
