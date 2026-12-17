@@ -2,15 +2,17 @@
 # Ruuvi Home Lite on balenaCloud, for a Raspberry Pi 5 running balenaOS.
 # Run it from a computer with the balena CLI (22 or newer):
 #
-#   balena/setup.sh [fleet]        (default fleet: ruuvi-home-lite)
+#   balena/setup.sh [fleet]
 #
-# It logs in if needed, creates the fleet if missing, pushes this folder as
-# a release, and sets the passwords and the Edgewit token as service
-# variables. Running it again pushes a new release and keeps the passwords.
+# It logs in if needed, lets you pick one of your fleets or create one
+# (or uses the fleet named), offers to move a device into it, pushes this
+# folder as a release, and sets the passwords and the Edgewit token as
+# service variables. Running it again pushes a new release and keeps the
+# passwords.
 set -euo pipefail
 cd "$(dirname "$0")"
 
-FLEET="${1:-ruuvi-home-lite}"
+FLEET="${1:-}"
 DEVICE_TYPE=raspberrypi5
 
 say() { printf '\033[1m==> %s\033[0m\n' "$*"; }
@@ -27,6 +29,100 @@ confirm() {
 # so a password starting with a digit would become a number; the letter
 # keeps it a string (as in scripts/setup.sh).
 random() { printf 'k%s' "$(openssl rand -hex 24)"; }
+
+# The named fields of each object in a balena `--json` list, tab-separated,
+# one object per line. The CLI prints one field per line, objects indented
+# by four spaces; null and numbers come out unquoted.
+records() {
+  awk -v want="$*" '
+    BEGIN { n = split(want, names, " ") }
+    /^    \{/ { split("", v); next }
+    /^    \}/ {
+      line = ""
+      for (i = 1; i <= n; i++) line = line (i > 1 ? "\t" : "") v[names[i]]
+      print line
+      next
+    }
+    match($0, /^        "[a-z_]+": /) {
+      key = substr($0, 10, RLENGTH - 12)
+      val = substr($0, RLENGTH + 1)
+      sub(/,$/, "", val)
+      gsub(/^"|"$/, "", val)
+      v[key] = val
+    }'
+}
+
+# Asks $2 for a number from 1 to $1; prints it, or nothing for Enter.
+pick() {
+  local answer
+  read -r -p "$2 " answer
+  [ -z "$answer" ] && return 0
+  [[ "$answer" =~ ^[0-9]+$ ]] && [ "$answer" -ge 1 ] && [ "$answer" -le "$1" ] || die "no choice $answer"
+  echo "$answer"
+}
+
+# Sets FLEET: the fleet named on the command line (created if missing), or
+# one picked from the account's fleets, or a new one.
+choose_fleet() {
+  if [ -n "$FLEET" ]; then
+    if ! balena fleet "$FLEET" >/dev/null 2>&1; then
+      confirm "Fleet $FLEET does not exist. Create it for the Raspberry Pi 5?" || exit 0
+      balena fleet create "$FLEET" --type "$DEVICE_TYPE"
+    fi
+    return 0
+  fi
+  local fleets=() types=() slug type choice i
+  while IFS=$'\t' read -r slug type; do
+    fleets+=("$slug")
+    types+=("$type")
+  done < <(balena fleet list --json | records slug device_type)
+  if [ "${#fleets[@]}" -gt 0 ]; then
+    say "Your fleets"
+    for i in "${!fleets[@]}"; do
+      printf '  %d) %s (%s)\n' "$((i + 1))" "${fleets[$i]}" "${types[$i]}"
+    done
+    choice="$(pick "${#fleets[@]}" "Use which fleet? Number, or Enter to create a new one:")"
+    if [ -n "$choice" ]; then
+      FLEET="${fleets[$((choice - 1))]}"
+      type="${types[$((choice - 1))]}"
+      if [ "$type" != "$DEVICE_TYPE" ]; then
+        confirm "$FLEET is for $type, not $DEVICE_TYPE. Use it anyway?" || exit 0
+      fi
+      return 0
+    fi
+  fi
+  read -r -p "Name of the new fleet [ruuvi-home-lite]: " FLEET
+  FLEET="${FLEET:-ruuvi-home-lite}"
+  balena fleet create "$FLEET" --type "$DEVICE_TYPE"
+}
+
+# When FLEET has no device, offers to move one of the account's others in.
+choose_device() {
+  local members uuids=() labels=() uuid name type fleet choice i
+  members="$(balena device list --fleet "$FLEET" --json 2>/dev/null || true)"
+  if grep -q '"uuid"' <<<"$members"; then
+    return 0
+  fi
+  while IFS=$'\t' read -r uuid name type fleet; do
+    uuids+=("$uuid")
+    labels+=("$name ($type), in $fleet")
+  done < <(balena device list --json | records uuid device_name device_type fleet)
+  if [ "${#uuids[@]}" -eq 0 ]; then
+    cat <<TEXT
+No device yet. Download balenaOS from the fleet's page in the dashboard,
+flash it and boot the Pi: it joins $FLEET by itself.
+TEXT
+    return 0
+  fi
+  say "$FLEET has no device. Your devices:"
+  for i in "${!uuids[@]}"; do
+    printf '  %d) %s %s\n' "$((i + 1))" "${uuids[$i]:0:7}" "${labels[$i]}"
+  done
+  choice="$(pick "${#uuids[@]}" "Move which device into $FLEET? Number, or Enter for none:")"
+  if [ -n "$choice" ]; then
+    balena device move "${uuids[$((choice - 1))]}" --fleet "$FLEET"
+  fi
+}
 
 # Sets a service variable without putting the value on the command line:
 # `balena env set NAME` reads the value from its own environment.
@@ -46,10 +142,8 @@ if ! balena whoami >/dev/null 2>&1; then
   balena login
 fi
 
-if ! balena fleet "$FLEET" >/dev/null 2>&1; then
-  confirm "Fleet $FLEET does not exist. Create it for the Raspberry Pi 5?" || exit 0
-  balena fleet create "$FLEET" --type "$DEVICE_TYPE"
-fi
+choose_fleet
+choose_device
 
 say "Pushing a release to $FLEET (balena builds NATS and pulls the other images)"
 balena push "$FLEET"
@@ -69,17 +163,6 @@ else
   set_var ruuvi-app NATS_PASS "$backend_pass"
   set_var edgewit EDGEWIT_AUTH_TOKEN "$token"
   set_var ruuvi-app EDGEWIT_TOKEN "$token"
-fi
-
-devices="$(balena device list --fleet "$FLEET" --json 2>/dev/null || true)"
-if ! grep -q '"uuid"' <<<"$devices"; then
-  cat <<TEXT
-
-No device in $FLEET yet. Either flash balenaOS downloaded from the fleet's
-page in the dashboard, or move a Pi that runs balenaOS into it:
-  balena device list
-  balena device move <uuid> --fleet $FLEET
-TEXT
 fi
 
 cat <<TEXT
