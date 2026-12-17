@@ -13,6 +13,7 @@ import type {
 import { ChartSeries, type ChartDataPoint } from "../ChartSeries.js";
 import { TimeFormatter } from "../../../utils/TimeFormatter.js";
 import { CssUtils } from "../../../utils/CssUtils.js";
+import { oneDecimal } from "../../../utils/Format.js";
 import { ThemeService } from "../../../services/ThemeService.js";
 import "./ChartElement.css";
 
@@ -798,7 +799,7 @@ export class ChartElement extends HTMLElement {
         this.temperatureBounds.maxY -
         (i * (this.temperatureBounds.maxY - this.temperatureBounds.minY)) /
           gridLines.horizontal;
-      const label = `${value.toFixed(1)}°C`;
+      const label = `${oneDecimal(value)}°C`;
       this.ctx.fillText(label, padding.left - 8, y);
     }
 

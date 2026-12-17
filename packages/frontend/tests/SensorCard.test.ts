@@ -406,6 +406,19 @@ describe("SensorCard", () => {
       expect(humidityElement?.textContent).toBe("50.0%");
     });
 
+    it("updates humidity when only humidity changes", () => {
+      card.update({ reading: { ...mockReading, humidity: 51.26 } });
+
+      const humidityElement = card.querySelector(".sensor-humidity");
+      expect(humidityElement?.textContent).toBe("51.3%");
+    });
+
+    it("shows a reading just below zero as 0.0°C", () => {
+      card.update({ reading: { ...mockReading, temperature: -0.04 } });
+
+      expect(card.querySelector(".sensor-temp")?.textContent).toBe("0.0°C");
+    });
+
     it("should add humidity element when it becomes available", () => {
       const readingWithoutHumidity = { ...mockReading, humidity: null };
       const cardNoHumidity = new SensorCard({
