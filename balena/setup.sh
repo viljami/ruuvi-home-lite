@@ -134,8 +134,10 @@ set_var() {
 command -v balena >/dev/null ||
   die "the balena CLI is missing: https://github.com/balena-io/balena-cli/blob/master/INSTALL.md"
 command -v openssl >/dev/null || die "openssl is missing"
-major="$(balena version | cut -d. -f1)"
-[ "${major:-0}" -ge 22 ] || die "balena CLI $(balena version) is too old: 22 or newer is needed"
+# `balena version` prints "26.3.3" or "balena-cli/26.3.3 darwin-arm64 node-v24.23.0".
+version="$(balena version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)"
+major="${version%%.*}"
+[ "${major:-0}" -ge 22 ] || die "balena CLI ${version:-of unknown version} is too old: 22 or newer is needed"
 
 if ! balena whoami >/dev/null 2>&1; then
   say "Logging in to balenaCloud"
