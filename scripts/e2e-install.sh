@@ -8,7 +8,7 @@
 #   docker build -t ruuvi-home-lite:ci .
 #   sudo scripts/e2e-install.sh ruuvi-home-lite:ci
 #
-# It uses ports 1883 and 3000 and the Docker project ruuvi-home-lite, so never
+# It uses ports 1883 and 80 and the Docker project ruuvi-home-lite, so never
 # run it on a machine with a real install.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -21,7 +21,7 @@ BLE="0201061BFF990405124148FBBE780064FFC003DCA93621128FEF2E0A68DC30"
 
 install() { bash install.sh --yes --source "$PWD" --image "$IMAGE" --dir "$DIR"; }
 fingerprint() { sha256sum "$DIR/.env" "$DIR/secrets/edgewit_token"; }
-stored() { curl -fs http://localhost:3000/api/health | sed -n 's/.*"stored":\([0-9]*\).*/\1/p'; }
+stored() { curl -fs "http://localhost:$(sed -n 's/^WEB_PORT=//p' "$DIR/.env")/api/health" | sed -n 's/.*"stored":\([0-9]*\).*/\1/p'; }
 fail() {
   echo "FAIL: $*" >&2
   (cd "$DIR" && docker compose logs --tail=50) >&2 || true

@@ -191,7 +191,7 @@ fi
 cat <<TEXT
 
 Done. Once the device has downloaded the release:
-  Dashboard:  http://<device address>:3000
+  Dashboard:  http://<device address> (or :3000; https:// on 443 with certificates)
   Gateway:    MQTT to <device address>, port 1883, user "gateway"
 TEXT
 if [ -n "$GATEWAY_PASS" ]; then

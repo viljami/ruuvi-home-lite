@@ -46,7 +46,7 @@ sudo bash install.sh
 ```
 
 It works the same on any 64-bit Linux (arm64 or amd64). The dashboard is on
-`http://<pi-address>:3000`.
+`http://<pi-address>` (port 80; set `WEB_PORT` in `.env` for another).
 
 ### Upgrade and manage
 
@@ -110,6 +110,12 @@ the dashboard or with `balena env set <name> <value> --fleet <fleet> --service
 `balena/docker-compose.yml` and run the wizard again; it keeps the passwords.
 Logs are in the dashboard or `balena device logs <uuid>`.
 
+The dashboard answers on `http://<device address>` (port 80) and, as before,
+on port 3000. With `web-server.crt` and `web-server.key` in the `web_certs`
+volume it serves HTTPS instead, at `https://<device address>` (port 443).
+Balena takes no variables in `ports`, so to use another port, edit the
+`ruuvi-app` ports in `balena/docker-compose.yml` and push again.
+
 ## How it works
 
 ```
@@ -121,7 +127,7 @@ Ruuvi Gateway --MQTT--> NATS (MQTT listener, port 1883)
                          |                        hourly rollup job)
                          |
                          v
-                      dashboard (port 3000): Edgewit queries + live WebSocket
+                      dashboard (port 80): Edgewit queries + live WebSocket
 ```
 
 - **The stream is the source of truth.** NATS turns MQTT topic
@@ -259,12 +265,14 @@ Image versions are pinned in `docker-compose.yml`; `EDGEWIT_IMAGE` and
 | `JETSTREAM_MAX_AGE_DAYS` | `1095` | Days of messages kept in the stream (0 = forever) |
 | `RETENTION_DAYS` | `1095` | Days of readings kept in Edgewit (1 to 3650) |
 | `ADMIN_PASSWORD` | unset | Enables renaming sensors in the dashboard |
+| `WEB_PORT` | `80` | The dashboard's port on the host (`443` with HTTPS); an `.env` from before this setting keeps `3000` |
 
 The Edgewit token is in `secrets/edgewit_token`. Edgewit has no published
 port: only the app talks to it.
 
 **HTTPS.** The app serves HTTP unless it finds `web-server.crt` and
-`web-server.key` in its `web_certs` volume (`/app/certs`). You can also put
+`web-server.key` in its `web_certs` volume (`/app/certs`); then set
+`WEB_PORT=443` for `https://<pi-address>`. You can also put
 the Nginx configuration in [`nginx/`](nginx/README.md) in front of it for a
 local subdomain.
 

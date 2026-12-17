@@ -2,7 +2,7 @@
 #
 #   Ruuvi Gateway --MQTT:1883--> nats: stream RUUVI (3 years, the source of
 #                                truth) and the sensor-name bucket
-#                 --> ruuvi-app (ingester + dashboard :3000) --> edgewit
+#                 --> ruuvi-app (ingester + dashboard :WEB_PORT) --> edgewit
 #
 # Install with install.sh (README), or from a clone with `make up`. All
 # images are published for linux/arm64 (Raspberry Pi 5, with the data on an
@@ -55,7 +55,9 @@ services:
       EDGEWIT_TOKEN_FILE: /run/secrets/edgewit_token
     secrets: [edgewit_token]
     ports:
-      - "3000:3000"
+      # The dashboard on the host: WEB_PORT in .env (new installs: 80; use
+      # 443 with HTTPS certificates). Inside the container it is always 3000.
+      - "${WEB_PORT:-3000}:3000"
     volumes:
       - web_certs:/app/certs # optional web-server.crt/.key for HTTPS
     depends_on: [nats, edgewit]
