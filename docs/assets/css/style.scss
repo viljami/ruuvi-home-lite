@@ -6,25 +6,32 @@
 .screenshot-gallery {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
   margin: 20px 0;
 }
 
+.screenshot-gallery a {
+  flex: 1 1 30%;
+  min-width: 220px;
+}
+
+.screenshot-gallery a.phone {
+  flex: 0 0 180px;
+  min-width: 0;
+}
+
 .screenshot-gallery img {
+  display: block;
+  width: 100%;
   border: 1px solid #ddd;
   border-radius: 4px;
   box-shadow: 0 2px 5px rgba(0,0,0,0.1);
-  margin-bottom: 15px;
   transition: transform 0.3s ease;
 }
 
 .screenshot-gallery img:hover {
   transform: scale(1.02);
-}
-
-.github-link {
-  margin: 30px 0;
-  text-align: center;
 }
 
 // Additional styling for better readability
