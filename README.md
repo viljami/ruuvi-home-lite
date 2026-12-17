@@ -32,7 +32,8 @@ The installer:
 2. installs Docker with Docker's official script if it is missing (it asks
    first);
 3. writes `/opt/ruuvi-home-lite` with the compose file, the NATS config and
-   `.env` with random passwords;
+   `.env` with random passwords, and asks for the admin password for
+   renaming sensors (Enter for a random one; kept on later runs);
 4. pulls the published images (nothing is built on the Pi), starts NATS,
    Edgewit and the app, and waits until the app is healthy;
 5. prints the dashboard address and the settings to type into the Ruuvi
@@ -98,7 +99,9 @@ The wizard:
    `EDGEWIT_TOKEN` on `ruuvi-app`, `EDGEWIT_AUTH_TOKEN` on `edgewit`. On a
    fresh install it asks for the gateway's MQTT password (type the one your
    gateway already has, or press Enter for a random one) and makes a random
-   backend password and Edgewit token;
+   backend password and Edgewit token. It also asks for the dashboard's
+   admin password, for renaming sensors (Enter for a random one), and sets
+   it as `ADMIN_PASSWORD` on `ruuvi-app` when that is missing;
 6. prints the gateway's MQTT user and password and the device's addresses.
 
 To update a running device to the latest code, pull this repository and run
@@ -297,7 +300,7 @@ Image versions are pinned in `docker-compose.yml`; `EDGEWIT_IMAGE` and
 | `JETSTREAM_MAX_BYTES` | `-1` | Cap for the `RUUVI` stream in bytes (-1 = none) |
 | `JETSTREAM_MAX_AGE_DAYS` | `1095` | Days of messages kept in the stream (0 = forever) |
 | `RETENTION_DAYS` | `1095` | Days of readings kept in Edgewit (1 to 3650) |
-| `ADMIN_PASSWORD` | unset | Enables renaming sensors in the dashboard |
+| `ADMIN_PASSWORD` | set by the installer or wizard | Log in with the gear button to rename sensors; empty turns the login off |
 | `WEB_PORT` | `80` | The dashboard's port on the host (`443` with HTTPS); an `.env` from before this setting keeps `3000` |
 
 The Edgewit token is in `secrets/edgewit_token`. Edgewit has no published

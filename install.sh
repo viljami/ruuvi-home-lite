@@ -206,10 +206,30 @@ set_env() {
   fi
 }
 
+# The dashboard's admin password, for renaming sensors: asked once, typed
+# or random for Enter (random without a terminal or with --yes). One that
+# .env already has is kept.
+admin_password() {
+  grep -q '^ADMIN_PASSWORD=' "$DIR/.env" && return 0
+  local pass=""
+  if [ "$ASSUME_YES" != 1 ] && { : </dev/tty; } 2>/dev/null; then
+    printf 'Admin password for renaming sensors (Enter for a random one): ' >/dev/tty
+    read -r -s pass </dev/tty
+    echo >/dev/tty
+  fi
+  if [ -z "$pass" ]; then
+    pass="$(openssl rand -hex 8 2>/dev/null || od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+  fi
+  [[ "$pass" =~ ^[A-Za-z0-9._~-]{8,}$ ]] ||
+    die "use 8 or more letters, digits or . _ ~ - for the admin password"
+  set_env ADMIN_PASSWORD "$pass"
+}
+
 configure() {
   # Creates .env and secrets/edgewit_token with random passwords, only when
   # they do not exist yet.
   sh "$DIR/scripts/setup.sh" >/dev/null
+  admin_password
   set_env COMPOSE_PROJECT_NAME ruuvi-home-lite
   set_env RUUVI_IMAGE "${IMAGE:-$APP_IMAGE:$TAG}"
 }
@@ -272,14 +292,17 @@ host_address() {
 }
 
 summary() {
-  local address password
+  local address password admin
   address="$(host_address)"
   password="$(sed -n 's/^NATS_GATEWAY_PASS=//p' "$DIR/.env")"
+  admin="$(sed -n 's/^ADMIN_PASSWORD=//p' "$DIR/.env" | tail -n 1)"
+  admin="${admin:-off (set ADMIN_PASSWORD in $DIR/.env)}"
   cat <<SUMMARY
 
 Ruuvi Home Lite $VERSION is running.
 
   Dashboard   $(dashboard_url "$address")
+  Admin       $admin (the gear button; for renaming sensors)
 
 Ruuvi Gateway settings (gateway web UI, Cloud options, MQTT):
 

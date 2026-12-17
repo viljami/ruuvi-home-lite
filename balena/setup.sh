@@ -146,6 +146,21 @@ gateway_password() {
   printf '%s' "$pass"
 }
 
+# The dashboard's admin password, for renaming sensors: typed, or random
+# for Enter.
+admin_password() {
+  local pass
+  read -r -s -p "Admin password for renaming sensors (Enter for a random one): " pass
+  echo >&2
+  if [ -z "$pass" ]; then
+    openssl rand -hex 8
+    return 0
+  fi
+  [[ "$pass" =~ ^[A-Za-z0-9._~-]{8,}$ ]] ||
+    die "use 8 or more letters, digits or . _ ~ - for the admin password"
+  printf '%s' "$pass"
+}
+
 # Sets a service variable without putting the value on the command line:
 # `balena env set NAME` reads the value from its own environment.
 set_var() {
@@ -234,6 +249,11 @@ if [ -z "$(var nats NATS_GATEWAY_PASS)" ]; then
   GATEWAY_PASS="$(gateway_password)"
   set_missing nats NATS_GATEWAY_PASS "$GATEWAY_PASS"
 fi
+ADMIN_PASS=""
+if [ -z "$(var ruuvi-app ADMIN_PASSWORD)" ]; then
+  ADMIN_PASS="$(admin_password)"
+  set_missing ruuvi-app ADMIN_PASSWORD "$ADMIN_PASS"
+fi
 set_pair nats NATS_BACKEND_PASS ruuvi-app NATS_PASS
 set_pair edgewit EDGEWIT_AUTH_TOKEN ruuvi-app EDGEWIT_TOKEN
 if [ "$CHANGED" -eq 0 ]; then
@@ -252,5 +272,10 @@ if [ -n "$GATEWAY_PASS" ]; then
   echo "  Gateway password: $GATEWAY_PASS"
 else
   echo "  Gateway password: balena env list --fleet $FLEET --service nats"
+fi
+if [ -n "$ADMIN_PASS" ]; then
+  echo "  Admin password (the gear button, for renaming sensors): $ADMIN_PASS"
+else
+  echo "  Admin password: balena env list --fleet $FLEET --service ruuvi-app"
 fi
 echo "  The device address is in the dashboard, or: balena device list --fleet $FLEET"
