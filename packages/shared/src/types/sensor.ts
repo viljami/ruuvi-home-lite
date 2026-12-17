@@ -1,4 +1,29 @@
-export interface SensorReading {
+// Ruuvi Air only (data formats 6 and E1); absent for RuuviTags.
+export interface AirQuality {
+  pm1?: number | null; // µg/m³, E1 only
+  pm25?: number | null;
+  pm4?: number | null; // E1 only
+  pm10?: number | null; // E1 only
+  co2?: number | null; // ppm
+  vocIndex?: number | null; // 100 = average
+  noxIndex?: number | null; // 1 = baseline
+  luminosity?: number | null; // lux
+  calibrating?: boolean | null;
+}
+
+// The numeric AirQuality fields, for code that copies or checks them.
+export const AIR_QUALITY_NUMBERS = [
+  "pm1",
+  "pm25",
+  "pm4",
+  "pm10",
+  "co2",
+  "vocIndex",
+  "noxIndex",
+  "luminosity",
+] as const;
+
+export interface SensorReading extends AirQuality {
   sensorMac: string;
   temperature: number;
   humidity: number | null;
@@ -14,16 +39,6 @@ export interface ExtendedSensorReading extends SensorReading {
   accelerationX: number | null;
   accelerationY: number | null;
   accelerationZ: number | null;
-  // Ruuvi Air only (data formats 6 and E1); absent for RuuviTags.
-  pm1?: number | null; // µg/m³, E1 only
-  pm25?: number | null;
-  pm4?: number | null; // E1 only
-  pm10?: number | null; // E1 only
-  co2?: number | null; // ppm
-  vocIndex?: number | null;
-  noxIndex?: number | null;
-  luminosity?: number | null; // lux
-  calibrating?: boolean | null;
 }
 
 export interface SensorReadingWithAge extends SensorReading {

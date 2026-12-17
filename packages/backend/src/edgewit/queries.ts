@@ -1,4 +1,4 @@
-import type { TimeRange } from "@ruuvi-home/shared";
+import { AIR_QUALITY_NUMBERS, type TimeRange } from "@ruuvi-home/shared";
 import {
   BUCKET_SECONDS,
   type AggregatedDataRow,
@@ -268,25 +268,19 @@ export function parseNewestReading(
   };
 }
 
-const AIR_NUMBERS = [
-  "pm1",
-  "pm25",
-  "pm4",
-  "pm10",
-  "co2",
-  "vocIndex",
-  "noxIndex",
-  "luminosity",
-] as const;
-
 // A Ruuvi Air's fields, only when the reading has any: a RuuviTag's
 // reading keeps its shape.
 function airFields(source: any) {
-  if (!AIR_NUMBERS.some((f) => f in source) && !("calibrating" in source)) {
+  if (
+    !AIR_QUALITY_NUMBERS.some((f) => f in source) &&
+    !("calibrating" in source)
+  ) {
     return {};
   }
   return {
-    ...Object.fromEntries(AIR_NUMBERS.map((f) => [f, numberOrNull(source[f])])),
+    ...Object.fromEntries(
+      AIR_QUALITY_NUMBERS.map((f) => [f, numberOrNull(source[f])]),
+    ),
     calibrating:
       typeof source.calibrating === "boolean" ? source.calibrating : null,
   };

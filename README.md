@@ -176,8 +176,9 @@ NOx indices, light, and a flag while its sensors calibrate). A Ruuvi Air
 sends every measurement in both 6 and E1; once a sensor's E1 is heard, its
 format 6 copies are skipped, as Ruuvi recommends. Messages in other formats
 stay in the stream, so a later version can index them with a rebuild
-([below](#rebuild-edgewit-from-the-stream)). The dashboard does not show the
-air quality values yet; they are stored and returned by the API.
+([below](#rebuild-edgewit-from-the-stream)). A Ruuvi Air's card shows CO2
+(amber from 1000 ppm, red from 1500 ppm) and PM2.5, and every air quality
+value on hover; the charts show temperature and humidity.
 
 ## Retention
 

@@ -74,6 +74,24 @@ sensor-card:hover::before {
   opacity: var(--opacity-high); /* Slightly dimmer to be less prominent */
 }
 
+/* A Ruuvi Air's CO2 and PM2.5, coloured by the CO2 level */
+.sensor-air {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-light);
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sensor-air[data-co2="elevated"] {
+  color: var(--color-warning);
+}
+
+.sensor-air[data-co2="high"] {
+  color: var(--color-danger);
+}
+
 .sensor-mac {
   font-size: var(--font-size-sm);
   color: var(--color-text-light);
