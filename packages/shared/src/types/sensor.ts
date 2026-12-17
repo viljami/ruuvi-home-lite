@@ -23,6 +23,11 @@ export const AIR_QUALITY_NUMBERS = [
   "luminosity",
 ] as const;
 
+export type AirNumber = (typeof AIR_QUALITY_NUMBERS)[number];
+
+// A bucket's average of each Air value its readings had.
+export type AirAverages = Partial<Record<AirNumber, number>>;
+
 export interface SensorReading extends AirQuality {
   sensorMac: string;
   temperature: number;
@@ -58,6 +63,7 @@ export interface AggregatedSensorData {
   avgHumidity: number | null;
   minHumidity: number | null;
   maxHumidity: number | null;
+  air?: AirAverages; // a Ruuvi Air's buckets only
   count: number;
   isAggregated: true;
 }

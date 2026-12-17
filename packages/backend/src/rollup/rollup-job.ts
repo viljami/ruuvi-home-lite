@@ -1,9 +1,9 @@
-import type { TimeRange } from "@ruuvi-home/shared";
+import { AIR_QUALITY_NUMBERS, type TimeRange } from "@ruuvi-home/shared";
 
 // The hourly rollups are an Edgewit index rollup job (OpenSearch's
 // `_plugins/_rollup`, ADR 0013 in Edgewit): one summary document per sensor
 // per hour with the minimum, maximum and average of temperature and
-// humidity. Searches on the rollup index are answered from the summaries, so
+// humidity, and the average of each Ruuvi Air value. Searches on the rollup index are answered from the summaries, so
 // the week, month and year views read ~168, ~720 and ~8760 documents per
 // sensor instead of millions. Pure functions, no I/O.
 
@@ -57,9 +57,23 @@ export function rollupJobBody(
       metrics: [
         { source_field: "temperature", metrics: stats },
         { source_field: "humidity", metrics: stats },
+        ...AIR_QUALITY_NUMBERS.map((field) => ({
+          source_field: field,
+          metrics: [{ avg: {} }],
+        })),
       ],
     },
   };
+}
+
+// Whether a job (`GET _plugins/_rollup/jobs/{id}`) rolls up every field
+// that rollupJobBody asks for. A job from before the Ruuvi Air values
+// does not, and a search for them on its index would fail.
+export function rollsUpAllFields(job: any): boolean {
+  const fields = new Set(
+    (job?.rollup?.metrics ?? []).map((m: any) => m?.source_field),
+  );
+  return AIR_QUALITY_NUMBERS.every((field) => fields.has(field));
 }
 
 export interface RollupState {

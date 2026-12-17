@@ -41,6 +41,13 @@ describe("aggregatedQuery", () => {
     });
   });
 
+  it("averages each Ruuvi Air value per bucket", () => {
+    const aggs: any = (aggregatedQuery("day", 0) as any).aggs.sensors.aggs
+      .buckets.aggs;
+    expect(aggs.air_co2).toEqual({ avg: { field: "co2" } });
+    expect(aggs.air_vocIndex).toEqual({ avg: { field: "vocIndex" } });
+  });
+
   it("reads epoch seconds from, and up to an end when given", () => {
     // Explicit format: a rollup index maps timestamp as a plain date.
     expect((aggregatedQuery("day", 100) as any).query).toEqual(range(100));
@@ -123,6 +130,33 @@ describe("parseAggregated", () => {
         dataPoints: 1,
       },
     ]);
+  });
+
+  it("adds a Ruuvi Air's averages, leaving out values it did not send", () => {
+    const air = {
+      aggregations: {
+        sensors: {
+          buckets: [
+            {
+              key: "cc",
+              buckets: {
+                buckets: [
+                  {
+                    key: 0,
+                    doc_count: 3,
+                    avgTemperature: { value: 21 },
+                    air_co2: { value: 612.345 },
+                    air_pm25: { value: 3.1 },
+                    air_pm4: { value: null },
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      },
+    };
+    expect(parseAggregated(air)[0]!.air).toEqual({ co2: 612.35, pm25: 3.1 });
   });
 
   it("returns nothing for an empty response", () => {
@@ -326,5 +360,13 @@ describe("mergeRows", () => {
       row("bb", 0, 5, 5, 5, 1),
       row("aa", 3600, 22, 22, 22, 2, 50),
     ]);
+  });
+
+  it("weights the Air averages of a split bucket like the others", () => {
+    const [merged] = mergeRows([
+      { ...row("cc", 0, 20, 20, 20, 3), air: { co2: 600, pm25: 2 } },
+      { ...row("cc", 0, 20, 20, 20, 1), air: { co2: 1000 } },
+    ]);
+    expect(merged!.air).toEqual({ co2: 700, pm25: 2 });
   });
 });
