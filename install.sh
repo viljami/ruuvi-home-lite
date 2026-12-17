@@ -288,7 +288,7 @@ Ruuvi Gateway settings (gateway web UI, Cloud options, MQTT):
   Username       gateway
   Password       $password
   Topic prefix   ruuvi/<gateway MAC> (the default)
-  Data format    Raw, or Raw and decoded
+  Data format    Raw (not Decoded: the app decodes the raw data itself)
   Interval       0 (send every advertisement)
 
 Manage it:

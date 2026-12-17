@@ -159,8 +159,15 @@ gateway's web UI, under Cloud options, choose **MQTT**:
 | Username | `gateway` (exactly this; NATS knows no other gateway user) |
 | Password | `NATS_GATEWAY_PASS` (from `.env`, or the `nats` service variables on balena) |
 | Topic prefix | `ruuvi/<gateway MAC>` (the default) |
-| Data format | Raw, or Raw and decoded |
+| Data format | **Raw** (Raw and decoded also works; Decoded alone does not) |
 | Sending interval | `0`, so every advertisement is sent |
+
+**Data format.** Choose Raw. The app decodes each message's `data` field (the
+tag's BLE advertisement) itself, and the stream keeps that raw payload, so a
+later version can decode it again, for example new fields of a new tag
+format. Raw and decoded works too, but every message is larger and the
+decoded part is not used. Decoded alone has no `data` field, so the app
+skips every reading.
 
 **Delivery.** The gateway publishes with MQTT QoS 0 and a clean session. Its
 firmware has no QoS setting, and it drops a batch that fails to publish. A

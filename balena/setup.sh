@@ -192,7 +192,9 @@ cat <<TEXT
 
 Done. Once the device has downloaded the release:
   Dashboard:  http://<device address> (or :3000; https:// on 443 with certificates)
-  Gateway:    MQTT to <device address>, port 1883, user "gateway"
+  Gateway:    MQTT to <device address>, port 1883, user "gateway",
+              data format Raw (not Decoded: the app decodes the raw data),
+              sending interval 0
 TEXT
 if [ -n "$GATEWAY_PASS" ]; then
   echo "  Gateway password: $GATEWAY_PASS"
