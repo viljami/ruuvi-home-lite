@@ -1,7 +1,9 @@
 #!/bin/bash
 
 # Nginx installation and configuration script for Ruuvi Home Lite
-# This script sets up Nginx as a reverse proxy for ruuvi.koti.local
+# Sets up Nginx on this host as a reverse proxy for the dashboard at
+# subdomain.local.network. Nginx takes ports 80 and 443, so give the app
+# another port first: WEB_PORT=3000 in /opt/ruuvi-home-lite/.env.
 
 set -e  # Exit on any error
 
@@ -107,9 +109,9 @@ else
 fi
 
 # Ask for the target host
-echo -e "\nEnter the host address of your Ruuvi application (default: your-ruuvi-host): "
+echo -e "\nEnter the host address of your Ruuvi application (default: 127.0.0.1): "
 read -r TARGET_HOST
-TARGET_HOST=${TARGET_HOST:-your-ruuvi-host}
+TARGET_HOST=${TARGET_HOST:-127.0.0.1}
 
 # Ask for the target port
 echo -e "\nEnter the port of your Ruuvi application (default: 3000): "
@@ -117,9 +119,9 @@ read -r TARGET_PORT
 TARGET_PORT=${TARGET_PORT:-3000}
 
 # Check if the Ruuvi app is using HTTPS
-echo -e "\nIs your Ruuvi application using HTTPS? (y/n, default: y): "
+echo -e "\nIs your Ruuvi application using HTTPS? (y/n, default: n): "
 read -r TARGET_HTTPS
-TARGET_HTTPS=${TARGET_HTTPS:-y}
+TARGET_HTTPS=${TARGET_HTTPS:-n}
 
 # Copy and modify the configuration file
 print_info "Setting up Nginx configuration"
