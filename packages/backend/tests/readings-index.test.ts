@@ -3,6 +3,7 @@ import {
   readingDocument,
   readingId,
   readingsIndexBody,
+  readingsMappingUpdate,
   retentionSettings,
   retentionStart,
 } from "../src/edgewit/readings-index.js";
@@ -20,6 +21,24 @@ describe("readings index", () => {
     });
     expect(body.mappings.dynamic).toBe("strict");
     expect(retentionSettings(30)).toEqual({ "index.data.retention": "30" });
+  });
+
+  it("maps the Ruuvi Air fields, and adds them to an older index", () => {
+    const body: any = readingsIndexBody(1095);
+    expect(body.mappings.properties).toMatchObject({
+      pm1: { type: "float" },
+      pm25: { type: "float" },
+      pm4: { type: "float" },
+      pm10: { type: "float" },
+      luminosity: { type: "float" },
+      co2: { type: "integer" },
+      vocIndex: { type: "integer" },
+      noxIndex: { type: "integer" },
+      calibrating: { type: "boolean" },
+    });
+    expect(readingsMappingUpdate()).toEqual({
+      properties: body.mappings.properties,
+    });
   });
 
   it("starts the retention window whole days before now", () => {
@@ -63,5 +82,27 @@ describe("reading documents", () => {
       txPower: 4,
       measurementSequence: 7,
     });
+  });
+
+  it("keeps a Ruuvi Air's fields, a false calibration flag included", () => {
+    const air = {
+      ...reading,
+      pm25: 11.2,
+      pm1: null,
+      co2: 201,
+      vocIndex: 10,
+      noxIndex: 2,
+      luminosity: 13027,
+      calibrating: false,
+    };
+    expect(readingDocument(air)).toMatchObject({
+      pm25: 11.2,
+      co2: 201,
+      vocIndex: 10,
+      noxIndex: 2,
+      luminosity: 13027,
+      calibrating: false,
+    });
+    expect(readingDocument(air)).not.toHaveProperty("pm1");
   });
 });

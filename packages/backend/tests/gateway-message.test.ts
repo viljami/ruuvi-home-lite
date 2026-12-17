@@ -8,6 +8,11 @@ import {
   GATEWAY_MAC,
   MQTT_TOPIC,
   NATS_SUBJECT,
+  AIR_6,
+  AIR_6_PACKET,
+  AIR_E1,
+  AIR_E1_PACKET,
+  RUUVI_BLE_DATA,
   gatewayPayload,
 } from "./fixtures/gateway.js";
 
@@ -21,8 +26,8 @@ describe("parseGatewayMessage", () => {
       ok: true,
       reading: {
         sensorMac: "c1:2b:3c:4d:5e:6f",
-        temperature: 23.36,
-        humidity: 46.71,
+        temperature: 23.365,
+        humidity: 46.7075,
         timestamp: 1749117770,
         pressure: 987.6,
         batteryVoltage: 2953,
@@ -33,6 +38,7 @@ describe("parseGatewayMessage", () => {
         accelerationY: -64,
         accelerationZ: 988,
       },
+      dataFormat: 5,
     });
   });
 
@@ -79,7 +85,77 @@ describe("topicParts", () => {
 });
 
 describe("extractRuuviFromBle", () => {
-  it("rejects non-hex input", () => {
-    expect(extractRuuviFromBle("zz9904")).toBeNull();
+  it.each([
+    ["a RuuviTag (format 5)", RUUVI_BLE_DATA, RUUVI_BLE_DATA.slice(14)],
+    ["a Ruuvi Air (format 6), after a service UUID", AIR_6_PACKET, AIR_6],
+    ["a Ruuvi Air (format E1)", AIR_E1_PACKET, AIR_E1],
+    ["lowercase hex", AIR_E1_PACKET.toLowerCase(), AIR_E1],
+  ])("finds the payload of %s", (_name, packet, payload) => {
+    expect(extractRuuviFromBle(packet)).toBe(payload);
+  });
+
+  it("skips 99 04 inside another structure's data", () => {
+    // A complete local name "\x99\x04AB" comes first.
+    expect(extractRuuviFromBle(`0509990441422BFF9904${AIR_E1}`)).toBe(AIR_E1);
+  });
+
+  it.each([
+    ["non-hex input", "zz9904"],
+    ["an odd number of hex digits", "0201061"],
+    ["another company's manufacturer data", "0201061AFF4C000215"],
+    ["a structure longer than the packet", "0201061BFF990405"],
+    ["a zero-length structure", "00FF9904"],
+    ["an advertisement too long to be one", "00".repeat(256)],
+  ])("rejects %s", (_name, packet) => {
+    expect(extractRuuviFromBle(packet)).toBeNull();
+  });
+});
+
+describe("parseGatewayMessage with a Ruuvi Air", () => {
+  it("keeps the air quality fields of format E1", () => {
+    const result = parseGatewayMessage(
+      MQTT_TOPIC,
+      gatewayPayload(1749117770, AIR_E1_PACKET),
+      0,
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      dataFormat: 0xe1,
+      reading: {
+        sensorMac: "c1:2b:3c:4d:5e:6f",
+        temperature: 29.5,
+        humidity: 55.3,
+        pressure: 1011.02,
+        pm1: 10.1,
+        pm25: 11.2,
+        pm4: 121.3,
+        pm10: 455.4,
+        co2: 201,
+        vocIndex: 10,
+        noxIndex: 2,
+        luminosity: 13027,
+        calibrating: false,
+        measurementSequence: 0xdecdee,
+        batteryVoltage: null,
+      },
+    });
+  });
+
+  it("reads format 6 too", () => {
+    const result = parseGatewayMessage(
+      MQTT_TOPIC,
+      gatewayPayload(1749117770, AIR_6_PACKET),
+      0,
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      dataFormat: 6,
+      reading: { co2: 201, pm25: 11.2, pm1: null, measurementSequence: 205 },
+    });
+  });
+
+  it("gives a RuuviTag reading no air quality fields", () => {
+    const result = parseGatewayMessage(MQTT_TOPIC, gatewayPayload(1), 0);
+    expect(result.ok && "co2" in result.reading).toBe(false);
   });
 });

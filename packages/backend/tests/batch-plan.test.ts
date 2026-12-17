@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { decisionFor, planBatch } from "../src/ingest/batch-plan.js";
-import { NATS_SUBJECT, gatewayPayload } from "./fixtures/gateway.js";
+import { PreferExtended } from "../src/ingest/prefer-extended.js";
+import {
+  AIR_6_PACKET,
+  AIR_E1_PACKET,
+  NATS_SUBJECT,
+  gatewayPayload,
+} from "./fixtures/gateway.js";
 
 const NOW = 1797345678;
 const OLDEST_KEPT = NOW - 30 * 86400;
@@ -23,7 +29,12 @@ describe("planBatch", () => {
         message(NOW + 1), // every event is kept, no sampling
         message(NOW, NOW, Buffer.from("x")),
         message(NOW - 7200),
-        message(NOW, NOW, Buffer.from('{"state": "online"}'), "ruuvi.gw.gw_status"),
+        message(
+          NOW,
+          NOW,
+          Buffer.from('{"state": "online"}'),
+          "ruuvi.gw.gw_status",
+        ),
       ],
       OLDEST_KEPT,
     );
@@ -51,6 +62,39 @@ describe("planBatch", () => {
     expect(plan.decided).toEqual([
       { message: 0, decision: "ack", reason: "past retention" },
     ]);
+  });
+});
+
+describe("planBatch with a Ruuvi Air", () => {
+  const air = (ts: number, packet: string) =>
+    message(ts, NOW, gatewayPayload(ts, packet));
+
+  it("stores E1 and skips the format 6 twin, also in later batches", () => {
+    const formats = new PreferExtended();
+    const first = planBatch(
+      [
+        air(NOW, AIR_6_PACKET),
+        air(NOW, AIR_E1_PACKET),
+        air(NOW + 1, AIR_6_PACKET),
+      ],
+      OLDEST_KEPT,
+      formats,
+    );
+    expect(first.writes.map((w) => w.message)).toEqual([0, 1]);
+    expect(first.decided).toEqual([
+      { message: 2, decision: "ack", reason: "format 6, the sensor sends E1" },
+    ]);
+    const later = planBatch([air(NOW + 2, AIR_6_PACKET)], OLDEST_KEPT, formats);
+    expect(later.writes).toEqual([]);
+  });
+
+  it("stores format 6 from a gateway that hears no E1", () => {
+    const plan = planBatch(
+      [air(NOW, AIR_6_PACKET), air(NOW + 1, AIR_6_PACKET)],
+      OLDEST_KEPT,
+    );
+    expect(plan.writes).toHaveLength(2);
+    expect(plan.writes[0]!.reading).toMatchObject({ co2: 201, pm25: 11.2 });
   });
 });
 
