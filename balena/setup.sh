@@ -7,8 +7,9 @@
 # It logs in if needed, lets you pick one of your fleets or create one
 # (or uses the fleet named), offers to move a device into it, pushes this
 # folder as a release, and sets the passwords and the Edgewit token as
-# service variables. Running it again pushes a new release and keeps the
-# passwords.
+# service variables. Running it again on the same fleet is an update: it
+# pushes a new release and only adds variables that are missing, never
+# changing one that is set.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -152,6 +153,44 @@ set_var() {
   env "$name=$value" balena env set "$name" --fleet "$FLEET" --service "$service" --quiet
 }
 
+# The fleet's service variables, as "service<TAB>name<TAB>value" lines.
+VARS=""
+load_vars() {
+  local service
+  VARS=""
+  for service in nats edgewit ruuvi-app; do
+    VARS+="$(NO_COLOR=1 balena env list --fleet "$FLEET" --service "$service" --json 2>/dev/null |
+      records name value | awk -v s="$service" '{ print s "\t" $0 }')"$'\n'
+  done
+}
+
+# The value of variable $2 of service $1, or nothing.
+var() {
+  awk -F'\t' -v s="$1" -v n="$2" '$1 == s && $2 == n { print $3; exit }' <<<"$VARS"
+}
+
+# Sets variable $2 of service $1 to $3 unless it is set: never overwrites.
+CHANGED=0
+set_missing() {
+  [ -n "$(var "$1" "$2")" ] && return 0
+  say "Setting $2 for $1"
+  set_var "$1" "$2" "$3"
+  CHANGED=1
+}
+
+# Variables $2 of service $1 and $4 of service $3 must hold the same value.
+set_pair() {
+  local first second
+  first="$(var "$1" "$2")"
+  second="$(var "$3" "$4")"
+  if [ -n "$first" ] && [ -n "$second" ] && [ "$first" != "$second" ]; then
+    echo "Warning: $1 $2 and $3 $4 differ; give them the same value." >&2
+  fi
+  first="${first:-${second:-$(random)}}"
+  set_missing "$1" "$2" "$first"
+  set_missing "$3" "$4" "$first"
+}
+
 command -v balena >/dev/null ||
   die "the balena CLI is missing: https://github.com/balena-io/balena-cli/blob/master/INSTALL.md"
 command -v openssl >/dev/null || die "openssl is missing"
@@ -168,24 +207,37 @@ fi
 choose_fleet
 choose_device
 
+# An earlier run left the passwords in the fleet: this run is an update.
+# An update pushes the new code and sets no variable that already exists,
+# so passwords, the token and anything you changed stay; the readings live
+# in the device's volumes, which a new release keeps.
+load_vars
+if [ -n "$(var nats NATS_GATEWAY_PASS)" ]; then
+  say "Update: $FLEET already runs Ruuvi Home Lite"
+  echo "This pushes the code in this folder as a new release. Variables that"
+  echo "are set stay as they are, and the stored readings are kept."
+  confirm "Update $FLEET?" || exit 0
+else
+  say "Fresh install into $FLEET"
+  confirm "Push Ruuvi Home Lite to $FLEET and create its passwords?" || exit 0
+fi
+
 say "Pushing a release to $FLEET (balena builds NATS and pulls the other images)"
 balena push "$FLEET"
 
 # Service variables need the services, which the first release created.
-nats_vars="$(balena env list --fleet "$FLEET" --service nats --json 2>/dev/null || true)"
-if grep -q '"NATS_GATEWAY_PASS"' <<<"$nats_vars"; then
-  say "Passwords are already set; keeping them"
-  GATEWAY_PASS=""
-else
+# Each pair shares one value: a half that is set gives its value to the
+# other, and a missing pair gets a new one.
+load_vars
+GATEWAY_PASS=""
+if [ -z "$(var nats NATS_GATEWAY_PASS)" ]; then
   GATEWAY_PASS="$(gateway_password)"
-  say "Setting the passwords and the Edgewit token"
-  backend_pass="$(random)"
-  token="$(random)"
-  set_var nats NATS_GATEWAY_PASS "$GATEWAY_PASS"
-  set_var nats NATS_BACKEND_PASS "$backend_pass"
-  set_var ruuvi-app NATS_PASS "$backend_pass"
-  set_var edgewit EDGEWIT_AUTH_TOKEN "$token"
-  set_var ruuvi-app EDGEWIT_TOKEN "$token"
+  set_missing nats NATS_GATEWAY_PASS "$GATEWAY_PASS"
+fi
+set_pair nats NATS_BACKEND_PASS ruuvi-app NATS_PASS
+set_pair edgewit EDGEWIT_AUTH_TOKEN ruuvi-app EDGEWIT_TOKEN
+if [ "$CHANGED" -eq 0 ]; then
+  say "All variables were already set; none changed"
 fi
 
 cat <<TEXT

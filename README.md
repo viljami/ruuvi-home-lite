@@ -90,13 +90,21 @@ The wizard:
    <fleet>` skips the list and creates that fleet if it is missing);
 2. when the fleet has no device, lists your devices and moves the one you
    pick into it, so a Pi already running balenaOS in another fleet works;
-3. pushes `balena/` as a release;
-4. asks for the gateway's MQTT password (type the one your gateway already
-   has, or press Enter for a random one), and sets it, a random backend
-   password and the Edgewit token as service variables, once:
+3. says whether this is a fresh install or an update (the fleet already
+   has `NATS_GATEWAY_PASS`), and asks before going on;
+4. pushes `balena/` as a release;
+5. sets the service variables that are missing, and only those:
    `NATS_GATEWAY_PASS` and `NATS_BACKEND_PASS` on `nats`, `NATS_PASS` and
-   `EDGEWIT_TOKEN` on `ruuvi-app`, `EDGEWIT_AUTH_TOKEN` on `edgewit`;
-5. prints the gateway's MQTT user and password and the device's addresses.
+   `EDGEWIT_TOKEN` on `ruuvi-app`, `EDGEWIT_AUTH_TOKEN` on `edgewit`. On a
+   fresh install it asks for the gateway's MQTT password (type the one your
+   gateway already has, or press Enter for a random one) and makes a random
+   backend password and Edgewit token;
+6. prints the gateway's MQTT user and password and the device's addresses.
+
+To update a running device to the latest code, pull this repository and run
+the wizard again on the same fleet. An update never changes a variable that
+is set, so your passwords, token and settings stay, and the readings stay in
+the device's volumes.
 
 To change the gateway password later, set `NATS_GATEWAY_PASS` on `nats` in
 the dashboard or with `balena env set NATS_GATEWAY_PASS <password> --fleet
@@ -108,7 +116,7 @@ service variables on `ruuvi-app` (`JETSTREAM_MAX_FILE_STORE` on `nats`), in
 the dashboard or with `balena env set <name> <value> --fleet <fleet> --service
 <service>`. Use service variables, not fleet-wide ones: Edgewit refuses
 `EDGEWIT_*` variables it does not know. To upgrade, change the image tags in
-`balena/docker-compose.yml` and run the wizard again; it keeps the passwords.
+`balena/docker-compose.yml` and run the wizard again.
 Logs are in the dashboard or `balena device logs <uuid>`.
 
 The dashboard answers on `http://<device address>` (port 80) and, as before,
