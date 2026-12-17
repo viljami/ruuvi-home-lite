@@ -126,8 +126,9 @@ the dashboard or with `balena env set <name> <value> --fleet <fleet> --service
 Logs are in the dashboard or `balena device logs <uuid>`.
 
 The dashboard answers on `http://<device address>` (port 80) and, as before,
-on port 3000. With `web-server.crt` and `web-server.key` in the `web_certs`
-volume it serves HTTPS instead, at `https://<device address>` (port 443).
+on port 3000. If you answered yes to the wizard's HTTPS question
+(`WEB_HTTPS=true` on `ruuvi-app`), it is at `https://<device address>` and
+plain HTTP sends you there (see **HTTPS** under Settings).
 Balena takes no variables in `ports`, so to use another port, edit the
 `ruuvi-app` ports in `balena/docker-compose.yml` and push again.
 
@@ -306,15 +307,22 @@ Image versions are pinned in `docker-compose.yml`; `EDGEWIT_IMAGE` and
 | `RETENTION_DAYS` | `1095` | Days of readings kept in Edgewit (1 to 3650) |
 | `ADMIN_PASSWORD` | set by the installer or wizard | Log in with the gear button to rename sensors; empty turns the login off |
 | `WEB_PORT` | `80` | The dashboard's port on the host (`443` with HTTPS); an `.env` from before this setting keeps `3000` |
+| `WEB_HTTPS` | asked by the installer or wizard | `true`: HTTPS with a self-signed certificate, and HTTP sends you to it |
+| `WEB_HOSTNAME` | the host's name and address | Extra comma-separated names or addresses for the certificate |
 
 The Edgewit token is in `secrets/edgewit_token`. Edgewit has no published
 port: only the app talks to it.
 
-**HTTPS.** The app serves HTTP unless it finds `web-server.crt` and
-`web-server.key` in its `web_certs` volume (`/app/certs`); then set
-`WEB_PORT=443` for `https://<pi-address>`. You can also put
-the Nginx configuration in [`nginx/`](nginx/README.md) in front of it for a
-local subdomain.
+**HTTPS.** The installer asks once whether to serve the dashboard over
+HTTPS. On yes it sets `WEB_HTTPS=true`, `WEB_PORT=443` and
+`COMPOSE_FILE=docker-compose.yml:docker-compose.https.yml` (which adds port
+80). On its first start the app then creates a self-signed certificate in its
+`web_certs` volume (`/app/certs`), valid for 10 years, serves
+`https://<pi-address>` and answers plain HTTP with a redirect there. Your
+browser warns about the certificate once. To use your own certificate, put
+`web-server.crt` and `web-server.key` in that volume and restart the app. To
+switch HTTPS on or off later, change `WEB_HTTPS` in `.env` (and delete the
+`WEB_HTTPS` line to be asked again) and run the installer again.
 
 ## Development
 

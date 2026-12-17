@@ -39,8 +39,9 @@ JETSTREAM_MAX_BYTES=-1
 RETENTION_DAYS=1095
 JETSTREAM_MAX_AGE_DAYS=1095
 
-# The dashboard's port on this host: 80 for http://<host>, 443 once the app
-# has HTTPS certificates (README, "HTTPS"), or any free port.
+# The dashboard's port on this host: 80 for http://<host>, or any free port.
+# The installer's HTTPS question sets WEB_HTTPS, WEB_PORT=443 and
+# COMPOSE_FILE (README, "HTTPS").
 WEB_PORT=80
 
 # Password for renaming sensors in the web UI (the gear button). The

@@ -52,8 +52,10 @@ If you discover a security vulnerability in Ruuvi Home Lite, please report it re
 - **MQTT encryption**: plain MQTT by default. The gateway supports MQTT over
   TLS. To use it, add a `tls` block to the NATS `mqtt` listener (see the
   comment in `deploy/nats/nats.conf`).
-- **HTTPS**: optional, with `web-server.crt` and `web-server.key` in the app's
-  `web_certs` volume, or through the Nginx configuration in `nginx/`.
+- **HTTPS**: optional. The installer and the balena wizard ask; with
+  `WEB_HTTPS=true` the app creates a self-signed certificate (kept in its
+  `web_certs` volume), serves HTTPS and sends plain HTTP to it. Your own
+  `web-server.crt` and `web-server.key` in that volume are used instead.
 
 ### Data Privacy
 
