@@ -31,24 +31,29 @@ confirm() {
 random() { printf 'k%s' "$(openssl rand -hex 24)"; }
 
 # The named fields of each object in a balena `--json` list, tab-separated,
-# one object per line. The CLI prints one field per line, objects indented
-# by four spaces; null and numbers come out unquoted.
+# one object per line. The CLI pretty-prints a flat list of objects, one
+# field per line (indented by two spaces in CLI 26, four in older ones);
+# null and numbers come out unquoted. Colour codes are dropped in case the
+# CLI adds them.
 records() {
   awk -v want="$*" '
     BEGIN { n = split(want, names, " ") }
-    /^    \{/ { split("", v); next }
-    /^    \}/ {
+    { gsub(/\033\[[0-9;]*m/, "") }
+    /^[ \t]*\{[ \t]*$/ { split("", v); next }
+    /^[ \t]*\},?[ \t]*$/ {
       line = ""
       for (i = 1; i <= n; i++) line = line (i > 1 ? "\t" : "") v[names[i]]
       print line
       next
     }
-    match($0, /^        "[a-z_]+": /) {
-      key = substr($0, 10, RLENGTH - 12)
+    match($0, /^[ \t]*"[a-z_]+": /) {
+      field = substr($0, 1, RLENGTH)
+      sub(/^[ \t]*"/, "", field)
+      sub(/": $/, "", field)
       val = substr($0, RLENGTH + 1)
-      sub(/,$/, "", val)
+      sub(/,[ \t]*$/, "", val)
       gsub(/^"|"$/, "", val)
-      v[key] = val
+      v[field] = val
     }'
 }
 
@@ -75,7 +80,7 @@ choose_fleet() {
   while IFS=$'\t' read -r slug type; do
     fleets+=("$slug")
     types+=("$type")
-  done < <(balena fleet list --json | records slug device_type)
+  done < <(NO_COLOR=1 balena fleet list --json | records slug device_type)
   if [ "${#fleets[@]}" -gt 0 ]; then
     say "Your fleets"
     for i in "${!fleets[@]}"; do
@@ -106,7 +111,7 @@ choose_device() {
   while IFS=$'\t' read -r uuid name type fleet; do
     uuids+=("$uuid")
     labels+=("$name ($type), in $fleet")
-  done < <(balena device list --json | records uuid device_name device_type fleet)
+  done < <(NO_COLOR=1 balena device list --json | records uuid device_name device_type fleet)
   if [ "${#uuids[@]}" -eq 0 ]; then
     cat <<TEXT
 No device yet. Download balenaOS from the fleet's page in the dashboard,
