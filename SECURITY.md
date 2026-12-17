@@ -101,6 +101,11 @@ Never commit the following files to version control:
 - `secrets/`: the Edgewit token
 - `*.key`: private keys for TLS certificates
 
+CI runs [gitleaks](https://github.com/gitleaks/gitleaks) over the whole git
+history on every pull request and push, and nothing is published while it
+finds a secret. If it does, rotate the secret first: removing it from the
+history does not make it secret again.
+
 ### Dependencies
 
 This project uses few runtime dependencies to keep the attack surface small:

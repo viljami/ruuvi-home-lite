@@ -1,5 +1,6 @@
 # Ruuvi Home Lite CI.
 #
+#   secrets      gitleaks over the whole git history: no committed secrets
 #   test         type check, unit tests, build, shellcheck, balena/ files
 #   integration  the ingest pipeline against a real NATS and Edgewit
 #   image        per-arch native image build (arm64 is the Raspberry Pi 5
@@ -37,6 +38,24 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    env:
+      GITLEAKS_VERSION: 8.30.1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # every commit, not only the newest
+      - name: Install gitleaks
+        run: |
+          base="https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSION"
+          tarball="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSLO "$base/$tarball"
+          curl -fsSL "$base/gitleaks_${GITLEAKS_VERSION}_checksums.txt" | grep " $tarball\$" | sha256sum -c -
+          tar -xzf "$tarball" gitleaks
+      - name: Scan the full history
+        run: ./gitleaks git --redact --verbose --log-opts="--all" .
+
   test:
     runs-on: ubuntu-latest
     steps:
@@ -158,7 +177,7 @@ jobs:
           retention-days: 1
 
   publish:
-    needs: [test, integration, image]
+    needs: [secrets, test, integration, image]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
