@@ -1,6 +1,7 @@
 import type { SensorReadingWithAge } from "../../types/index.js";
 import { TimeFormatter } from "../../utils/TimeFormatter.js";
 import { airSummary } from "../../utils/AirQuality.js";
+import { oneDecimal } from "../../utils/Format.js";
 import "./SensorCard.css";
 
 export interface SensorCardConfig {
@@ -176,11 +177,11 @@ export class SensorCard extends HTMLElement {
 
     // Update the content of each element
     if (this.tempElement) {
-      this.tempElement.textContent = `${this.config.reading.temperature.toFixed(1)}°C`;
+      this.tempElement.textContent = `${oneDecimal(this.config.reading.temperature)}°C`;
     }
 
     if (this.humidityElement && shouldShowHumidity) {
-      this.humidityElement.textContent = `${this.config.reading.humidity!.toFixed(1)}%`;
+      this.humidityElement.textContent = `${oneDecimal(this.config.reading.humidity!)}%`;
     }
 
     if (this.macElement) {
@@ -276,7 +277,11 @@ export class SensorCard extends HTMLElement {
 
     // Check if significant data has changed
     const currentTemp = this.tempElement?.textContent;
-    const newTemp = `${this.config.reading.temperature.toFixed(1)}°C`;
+    const newTemp = `${oneDecimal(this.config.reading.temperature)}°C`;
+    const currentHumidity = this.humidityElement?.textContent ?? null;
+    const humidity = this.config.reading.humidity;
+    const newHumidity =
+      typeof humidity === "number" ? `${oneDecimal(humidity)}%` : null;
     const currentAge = this.ageElement?.textContent;
     const newAge = TimeFormatter.formatAge(secondsAgo);
     const wasActive = this.classList.contains("sensor-active");
@@ -286,6 +291,7 @@ export class SensorCard extends HTMLElement {
     // Only update if there are meaningful changes
     if (
       currentTemp === newTemp &&
+      currentHumidity === newHumidity &&
       currentAir === newAir &&
       currentAge === newAge &&
       this.isOffline === secondsAgo > 300 &&
