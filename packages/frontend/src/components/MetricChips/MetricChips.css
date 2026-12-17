@@ -1,0 +1,72 @@
+/* Beside the time range when there is room, else on a row of its own. */
+.metric-chips {
+  flex: 1 1 300px;
+  display: flex;
+  padding: var(--space-xxs) 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.header-controls {
+  flex-wrap: wrap;
+}
+
+.header-controls .time-range-controls {
+  flex: 0 1 auto;
+}
+
+.metric-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-xxs) var(--space-sm);
+  border: 1px solid var(--color-border-light);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-text);
+  font-size: calc(var(--font-size-sm) - 2px);
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.metric-chip[aria-pressed="false"] {
+  color: var(--color-text-light);
+  opacity: 0.55;
+}
+
+.metric-chip[aria-pressed="false"] .metric-marker {
+  opacity: 0.4;
+}
+
+/* The mark each value has in the chart. */
+.metric-marker {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+}
+
+.metric-marker[data-shape="line"] {
+  width: 12px;
+  height: 2px;
+}
+
+.metric-marker[data-shape="dotted"] {
+  width: 12px;
+  height: 0;
+  background: none;
+  border-top: 2px dotted currentColor;
+}
+
+.metric-marker[data-shape="circle"] {
+  border-radius: 50%;
+}
+
+.metric-marker[data-shape="triangle"] {
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.metric-marker[data-shape="diamond"] {
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}

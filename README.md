@@ -193,7 +193,14 @@ format 6 copies are skipped, as Ruuvi recommends. Messages in other formats
 stay in the stream, so a later version can index them with a rebuild
 ([below](#rebuild-edgewit-from-the-stream)). A Ruuvi Air's card shows CO2
 (amber from 1000 ppm, red from 1500 ppm) and PM2.5, and every air quality
-value on hover; the charts show temperature and humidity.
+value on hover. Chips in the header choose what the chart draws:
+temperature, humidity, and each Air value a sensor has sent. The Air values
+are drawn under the temperature lines on the same time axis, one lane per
+value with its own scale and a small marker per reading (circles for CO2,
+squares for PM, triangles for VOC and NOx, diamonds for light). The choice
+lasts until the page is reloaded. The week, month and year views read the
+Air averages from the hourly rollups; a rollup job from an earlier version
+is rebuilt once to add them.
 
 ## Retention
 
