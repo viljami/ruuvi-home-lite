@@ -9,6 +9,8 @@ import {
 import { DeviceHelper } from "./utils/device/DeviceHelper.js";
 import { AdminButton } from "./components/AdminButton/AdminButton.js";
 import { ThemeService } from "./services/ThemeService.js";
+import { MetricChips } from "./components/MetricChips/MetricChips.js";
+import { MetricSelection } from "./components/chart/ChartMetrics.js";
 
 import type {
   ServerMessage,
@@ -44,6 +46,8 @@ class RuuviApp {
   private adminToken: string | null = null;
   private sidebar: SidebarElement | null = null;
   private chartElement: ChartElement | null = null;
+  private readonly metrics = new MetricSelection();
+  private metricChips: MetricChips | null = null;
   private viewportManager: ViewportManager;
   private themeService: ThemeService;
   public unsubscribeResize: (() => void) | null = null;
@@ -65,6 +69,7 @@ class RuuviApp {
     ) as ChartElement;
 
     // Set up the UI first
+    this.setupMetricChips();
     this.setupControls();
     this.setupCustomElements();
     this.setupPWA();
@@ -145,6 +150,7 @@ class RuuviApp {
     if (this.chartElement && message.timeRange === this.currentTimeRange) {
       this.chartElement.setTimeRange(message.timeRange);
       this.chartElement.updateData(message.data, message.rangeSeconds);
+      this.syncMetricChips();
     }
   }
 
@@ -160,6 +166,7 @@ class RuuviApp {
     this.updateSensorCard(normalizedMac);
 
     this.chartElement?.addLiveReading(message.data);
+    this.syncMetricChips();
   }
 
   private handleLatestReadings(message: LatestReadingsMessage): void {
@@ -173,6 +180,26 @@ class RuuviApp {
   private handleBucketUpdate(message: BucketUpdateMessage): void {
     if (message.data.timeRange === this.currentTimeRange) {
       this.chartElement?.upsertBuckets(message.data.buckets);
+      this.syncMetricChips();
+    }
+  }
+
+  // The header's chips choose what the chart draws.
+  private setupMetricChips(): void {
+    const container = document.getElementById("metric-chips");
+    if (!container) return;
+    this.metricChips = new MetricChips(container, this.metrics, () =>
+      this.chartElement?.setMetrics(this.metrics),
+    );
+    this.chartElement?.setMetrics(this.metrics);
+  }
+
+  // Shows a chip for each Air value the chart has data for.
+  private syncMetricChips(): void {
+    if (this.chartElement) {
+      this.metricChips?.setAvailableAir(
+        this.chartElement.availableAirMetrics(),
+      );
     }
   }
 

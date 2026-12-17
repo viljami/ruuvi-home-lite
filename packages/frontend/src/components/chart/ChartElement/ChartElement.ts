@@ -8,9 +8,17 @@
 import type {
   TimeRange,
   AggregatedSensorData,
+  AirNumber,
   SensorReading,
 } from "../../../types/index.js";
 import { ChartSeries, type ChartDataPoint } from "../ChartSeries.js";
+import type { AirMetricInfo, MetricSelection } from "../ChartMetrics.js";
+import {
+  AIR_STRIP_GAP,
+  airStripHeight,
+  drawAirStrip,
+  type AirStripSeries,
+} from "../AirStrip.js";
 import { TimeFormatter } from "../../../utils/TimeFormatter.js";
 import { CssUtils } from "../../../utils/CssUtils.js";
 import { oneDecimal } from "../../../utils/Format.js";
@@ -18,6 +26,7 @@ import { ThemeService } from "../../../services/ThemeService.js";
 import "./ChartElement.css";
 
 export interface ChartElementConfig {
+  showTemperature?: boolean;
   showHumidity?: boolean;
   showMinMaxBands?: boolean;
   colors?: string[];
@@ -48,8 +57,14 @@ export class ChartElement extends HTMLElement {
   private humidityBounds = { minY: 0, maxY: 100 };
   private timeBounds = { minX: 0, maxX: 0 };
 
+  // The header's metric chips, and the Air metrics drawn in the strip
+  // under the lines: those that are on and that some sensor has.
+  private selection: MetricSelection | null = null;
+  private airLanes: AirMetricInfo[] = [];
+
   // Configuration
   private config: ChartElementConfig = {
+    showTemperature: true,
     showHumidity: true,
     showMinMaxBands: true,
     colors: [
@@ -380,6 +395,48 @@ export class ChartElement extends HTMLElement {
     this.refreshSeries();
   }
 
+  /**
+   * Draw what the header's metric chips have on.
+   */
+  setMetrics(selection: MetricSelection): void {
+    this.config.showTemperature = selection.has("temperature");
+    this.config.showHumidity = selection.has("humidity");
+    this.selection = selection;
+    this.refreshSeries();
+  }
+
+  /**
+   * The Air values that any sensor in the chart has.
+   */
+  availableAirMetrics(): Set<AirNumber> {
+    const found = new Set<AirNumber>();
+    this.data.forEach((points) =>
+      points.forEach((p) =>
+        Object.keys(p.air ?? {}).forEach((k) => found.add(k as AirNumber)),
+      ),
+    );
+    return found;
+  }
+
+  // The height of the temperature and humidity plot: the chart's height
+  // less the Air strip under it.
+  private plotHeight(): number {
+    const { padding, height } = this.chartConfig;
+    const full = height - padding.top - padding.bottom;
+    const strip = this.stripHeight();
+    return strip === 0 ? full : Math.max(0, full - strip - AIR_STRIP_GAP);
+  }
+
+  private stripHeight(): number {
+    const { padding, height } = this.chartConfig;
+    return airStripHeight(
+      this.airLanes.length,
+      height - padding.top - padding.bottom - AIR_STRIP_GAP,
+      this.config.showTemperature !== false ||
+        this.config.showHumidity !== false,
+    );
+  }
+
   private refreshSeries(): void {
     this.series.prune(Math.floor(Date.now() / 1000));
     this.data = this.series.toPoints(this.config.showHumidity !== false);
@@ -562,6 +619,10 @@ export class ChartElement extends HTMLElement {
 
     // Always calculate bounds before drawing to ensure proper rendering
     this.calculateBounds();
+    const available = this.availableAirMetrics();
+    this.airLanes = (this.selection?.airMetrics() ?? []).filter((m) =>
+      available.has(m.key),
+    );
 
     this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
 
@@ -617,7 +678,9 @@ export class ChartElement extends HTMLElement {
       if (isHovered || isActive) return;
 
       // Draw temperature line (solid)
-      this.drawTemperatureLine(points, color, opacity, isHovered);
+      if (this.config.showTemperature !== false) {
+        this.drawTemperatureLine(points, color, opacity, isHovered);
+      }
 
       // Draw humidity line (dotted) if enabled
       if (this.config.showHumidity) {
@@ -638,13 +701,74 @@ export class ChartElement extends HTMLElement {
       if (!isHovered && !isActive) return;
 
       // Draw temperature line (solid)
-      this.drawTemperatureLine(points, color, 1, isHovered);
+      if (this.config.showTemperature !== false) {
+        this.drawTemperatureLine(points, color, 1, isHovered);
+      }
 
       // Draw humidity line (dotted) if enabled
       if (this.config.showHumidity) {
         this.drawHumidityLine(points, color, 1, isHovered);
       }
     });
+
+    this.drawAir(sortedSensors);
+  }
+
+  // The Air strip, under the plot, with each sensor's colour and the same
+  // dimming as its temperature line; highlighted sensors drawn last.
+  private drawAir(sortedSensors: string[]): void {
+    if (!this.ctx || this.airLanes.length === 0) return;
+    const { padding, width, height } = this.chartConfig;
+    const bottom = height - padding.bottom;
+    const chartWidth = width - padding.left - padding.right;
+    const highlighted = (mac: string) =>
+      this.hoveredSensor === mac || this.activeSensors.has(mac);
+    const dimmed = (mac: string) =>
+      !highlighted(mac) &&
+      (this.activeSensors.size > 0 || this.hoveredSensor !== null);
+    const series: AirStripSeries[] = sortedSensors
+      .map((mac, index) => ({
+        points: this.data.get(mac) ?? [],
+        color: this.sensorColor(index),
+        opacity: dimmed(mac) ? 0.15 : 1,
+        emphasized: highlighted(mac),
+      }))
+      .sort((a, b) => Number(a.emphasized) - Number(b.emphasized));
+    drawAirStrip(
+      this.ctx,
+      {
+        left: padding.left,
+        right: width - padding.right,
+        top: bottom - this.stripHeight(),
+        bottom,
+        x: (timestamp) =>
+          padding.left +
+          ((timestamp - this.timeBounds.minX) /
+            (this.timeBounds.maxX - this.timeBounds.minX)) *
+            chartWidth,
+      },
+      this.airLanes,
+      series,
+      {
+        label: CssUtils.getCssVariableAsColor(
+          "chart-label-color",
+          this.themeService.isDarkMode() ? "#a0a0a0" : "#666666",
+        ),
+        grid: CssUtils.getCssVariableAsColor(
+          "chart-grid-color",
+          this.themeService.isDarkMode()
+            ? "rgba(255, 255, 255, 0.1)"
+            : "rgba(0, 0, 0, 0.07)",
+        ),
+      },
+    );
+  }
+
+  private sensorColor(index: number): string {
+    return (
+      this.config.colors?.[index % (this.config.colors?.length || 1)] ||
+      "#4a9eff"
+    );
   }
 
   /**
@@ -683,7 +807,7 @@ export class ChartElement extends HTMLElement {
       this.chartConfig.padding.left,
       this.chartConfig.padding.top,
       width - this.chartConfig.padding.left - this.chartConfig.padding.right,
-      height - this.chartConfig.padding.top - this.chartConfig.padding.bottom,
+      this.plotHeight(),
     );
   }
 
@@ -698,10 +822,10 @@ export class ChartElement extends HTMLElement {
     const width = this.chartConfig.width;
     const height = this.chartConfig.height;
     const chartWidth = width - padding.left - padding.right;
-    const chartHeight = height - padding.top - padding.bottom;
+    const chartHeight = this.plotHeight();
 
     // Ensure we have proper dimensions
-    if (chartWidth <= 0 || chartHeight <= 0) return;
+    if (chartWidth <= 0) return;
 
     // Get grid color from CSS variables based on theme
     const gridColor = CssUtils.getCssVariableAsColor(
@@ -714,8 +838,8 @@ export class ChartElement extends HTMLElement {
     this.ctx.lineWidth = 1;
     this.ctx.setLineDash([2, 2]);
 
-    // Horizontal grid lines
-    for (let i = 0; i <= gridLines.horizontal; i++) {
+    // Horizontal grid lines, over the temperature and humidity plot
+    for (let i = 0; chartHeight > 0 && i <= gridLines.horizontal; i++) {
       const y = padding.top + (i * chartHeight) / gridLines.horizontal;
       this.ctx.beginPath();
       this.ctx.moveTo(padding.left, y);
@@ -756,10 +880,10 @@ export class ChartElement extends HTMLElement {
     const width = this.chartConfig.width;
     const height = this.chartConfig.height;
     const chartWidth = width - padding.left - padding.right;
-    const chartHeight = height - padding.top - padding.bottom;
+    const chartHeight = this.plotHeight();
 
     // Ensure we have proper dimensions
-    if (chartWidth <= 0 || chartHeight <= 0) return;
+    if (chartWidth <= 0) return;
 
     // Set label text size based on chart height
     // Get label color from CSS variables based on theme
@@ -790,10 +914,16 @@ export class ChartElement extends HTMLElement {
       }
     });
 
+    if (chartHeight <= 0) return;
+
     // Temperature Y-axis labels (left side)
     this.ctx.textAlign = "right";
     this.ctx.textBaseline = "middle";
-    for (let i = 0; i <= gridLines.horizontal; i++) {
+    for (
+      let i = 0;
+      this.config.showTemperature !== false && i <= gridLines.horizontal;
+      i++
+    ) {
       const y = padding.top + (i * chartHeight) / gridLines.horizontal;
       const value =
         this.temperatureBounds.maxY -
@@ -845,9 +975,8 @@ export class ChartElement extends HTMLElement {
 
     const { padding } = this.chartConfig;
     const width = this.chartConfig.width;
-    const height = this.chartConfig.height;
     const chartWidth = width - padding.left - padding.right;
-    const chartHeight = height - padding.top - padding.bottom;
+    const chartHeight = this.plotHeight();
 
     // Safety check for invalid dimensions
     if (chartWidth <= 0 || chartHeight <= 0) return;
@@ -993,9 +1122,8 @@ export class ChartElement extends HTMLElement {
 
     const { padding } = this.chartConfig;
     const width = this.chartConfig.width;
-    const height = this.chartConfig.height;
     const chartWidth = width - padding.left - padding.right;
-    const chartHeight = height - padding.top - padding.bottom;
+    const chartHeight = this.plotHeight();
     // Humidity's y-axis is not as tall as the temperatures - to keep them less overlapped
     const humidityGridHeight =
       chartHeight / this.chartConfig.gridLines.horizontal;

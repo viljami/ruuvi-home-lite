@@ -60,7 +60,8 @@ body {
 /* Header */
 .header {
   grid-area: header;
-  height: var(--header-height);
+  /* Grows when the metric chips wrap to a second row. */
+  min-height: var(--header-height);
   display: flex;
   align-items: center;
   justify-content: space-between;

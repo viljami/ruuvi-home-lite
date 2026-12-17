@@ -1,4 +1,9 @@
-import type { AggregatedSensorData, SensorReading } from "../../types/index.js";
+import { AIR_QUALITY_NUMBERS } from "@ruuvi-home/shared";
+import type {
+  AggregatedSensorData,
+  AirAverages,
+  SensorReading,
+} from "../../types/index.js";
 
 // The chart's data model. Buckets come only from the server (Edgewit
 // aggregations), never estimated here. A live reading newer than a sensor's
@@ -13,6 +18,7 @@ export interface ChartDataPoint {
   humidity?: number;
   humidityMin?: number;
   humidityMax?: number;
+  air?: AirAverages; // a Ruuvi Air's values
 }
 
 export function bucketToPoint(
@@ -35,6 +41,7 @@ export function bucketToPoint(
     if (bucket.minHumidity != null) point.humidityMin = bucket.minHumidity;
     if (bucket.maxHumidity != null) point.humidityMax = bucket.maxHumidity;
   }
+  if (bucket.air) point.air = { ...bucket.air };
   return point;
 }
 
@@ -54,7 +61,18 @@ export function readingToPoint(
     point.humidityMin = reading.humidity;
     point.humidityMax = reading.humidity;
   }
+  const air = readingAir(reading);
+  if (air) point.air = air;
   return point;
+}
+
+function readingAir(reading: SensorReading): AirAverages | null {
+  const air: AirAverages = {};
+  for (const field of AIR_QUALITY_NUMBERS) {
+    const value = reading[field];
+    if (typeof value === "number") air[field] = value;
+  }
+  return Object.keys(air).length > 0 ? air : null;
 }
 
 export class ChartSeries {

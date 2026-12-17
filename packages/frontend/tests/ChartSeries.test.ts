@@ -128,4 +128,32 @@ describe("ChartSeries", () => {
     series.setSnapshot([bucket("bb", 0, 1)], 3600);
     expect([...series.toPoints(true).keys()]).toEqual(["bb"]);
   });
+
+  it("carries a Ruuvi Air's values from buckets and live readings", () => {
+    const series = new ChartSeries();
+    series.setSnapshot(
+      [{ ...bucket("cc", 3600, 21), air: { co2: 650, pm25: 3.1 } }],
+      86400,
+    );
+    series.addLiveReading({
+      sensorMac: "cc",
+      timestamp: 4000,
+      temperature: 21,
+      humidity: 40,
+      co2: 700,
+      pm25: null,
+    });
+    const points = series.toPoints(true).get("cc")!;
+    expect(points.map((p) => p.air)).toEqual([
+      { co2: 650, pm25: 3.1 },
+      { co2: 700 },
+    ]);
+    expect(series.toPoints(true).get("aa")).toBeUndefined();
+  });
+
+  it("leaves a RuuviTag's points without Air values", () => {
+    const series = new ChartSeries();
+    series.setSnapshot([bucket("aa", 3600, 21)], 86400);
+    expect(series.toPoints(true).get("aa")![0]!.air).toBeUndefined();
+  });
 });
