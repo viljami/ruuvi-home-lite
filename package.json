@@ -1,6 +1,6 @@
 {
   "name": "ruuvi-home-lite",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "Ruuvi sensor dashboard on NATS JetStream and Edgewit - monorepo",
   "private": true,
   "type": "module",
@@ -33,19 +33,20 @@
     "reindex": "npm run reindex --workspace=@ruuvi-home/backend"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@ruuvi-home/backend": "^1.0.0",
     "@ruuvi-home/frontend": "^1.0.0",
     "@ruuvi-home/shared": "^1.0.0",
-    "@types/node": "^22.15.31",
-    "@typescript-eslint/eslint-plugin": "^6.21.0",
-    "@typescript-eslint/parser": "^6.21.0",
-    "concurrently": "^8.2.2",
-    "eslint": "^8.57.1",
+    "@types/node": "^24.19.5",
+    "concurrently": "^10.1.0",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0",
     "prettier": "^3.5.3",
-    "typescript": "^5.8.3"
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.76.0"
   },
   "engines": {
-    "node": ">=22.0.0",
+    "node": ">=24.0.0",
     "npm": ">=9.0.0"
   },
   "repository": {

@@ -1277,7 +1277,7 @@ export class ChartElement extends HTMLElement {
     // Set interval based on time range
     switch (this.timeRange) {
       default:
-      case "hour":
+      case "hour": {
         const intervalMinutes = 10;
         interval = intervalMinutes * 60; // 10 minutes in seconds
         minDate.setUTCSeconds(0, 0);
@@ -1286,8 +1286,9 @@ export class ChartElement extends HTMLElement {
             (Math.floor(minDate.getUTCMinutes() / intervalMinutes) + 1),
         );
         break;
+      }
 
-      case "day":
+      case "day": {
         const intervalHours = 3;
         interval = intervalHours * 60 * 60; // 3 hours in seconds
         minDate.setUTCMinutes(0, 0, 0);
@@ -1296,6 +1297,7 @@ export class ChartElement extends HTMLElement {
             (Math.floor(minDate.getUTCHours() / intervalHours) + 1),
         );
         break;
+      }
 
       case "week":
         interval = 24 * 60 * 60; // 24 hours in seconds
@@ -1303,7 +1305,7 @@ export class ChartElement extends HTMLElement {
         minDate.setUTCDate(minDate.getUTCDate() + 1);
         break;
 
-      case "month":
+      case "month": {
         // Every 5 days
         const intervalDays = 5;
         interval = intervalDays * 24 * 60 * 60; // 5 days in seconds
@@ -1312,9 +1314,10 @@ export class ChartElement extends HTMLElement {
           intervalDays * (Math.floor(minDate.getUTCDate() / intervalDays) + 1),
         );
         break;
+      }
 
-      case "year":
-        interval = 30 * 24 * 60 * 60; // ~30 days in seconds (approximate)
+      case "year": {
+        // Month boundaries, not a fixed interval.
         minDate.setUTCHours(0, 0, 0, 0);
         minDate.setUTCDate(1);
         minDate.setUTCMonth(minDate.getUTCMonth() + 1);
@@ -1326,6 +1329,7 @@ export class ChartElement extends HTMLElement {
         }
 
         return boundaries; // Return early for year view
+      }
     }
 
     const startTime = Math.floor(minDate.getTime() / 1000);

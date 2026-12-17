@@ -116,7 +116,7 @@ export class SensorService {
       return await this.names.getSensorNames();
     } catch (error) {
       console.error("SensorService: Error getting sensor names:", error);
-      throw new Error("Failed to retrieve sensor names");
+      throw new Error("Failed to retrieve sensor names", { cause: error });
     }
   }
 
@@ -270,7 +270,7 @@ export class SensorService {
     }
 
     // Remove potentially dangerous characters but allow most printable chars
-    sanitized = sanitized.replace(/[<>\"'&\x00-\x1f\x7f-\x9f]/g, "");
+    sanitized = sanitized.replace(/[<>"'&\p{Cc}]/gu, "");
 
     // Ensure it's not empty after sanitization
     return sanitized.length > 0 ? sanitized : null;

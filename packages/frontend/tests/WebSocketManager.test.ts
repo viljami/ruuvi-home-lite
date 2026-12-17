@@ -1,8 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { WebSocketManager } from "../src/managers/WebSocketManager";
-import type {
-  ConnectionStatus,
-  WebSocketManagerConfig,
+import {
+  WebSocketManager,
+  type WebSocketManagerConfig,
 } from "../src/managers/WebSocketManager";
 import type { ServerMessage } from "@ruuvi-home/shared";
 
@@ -39,7 +38,10 @@ describe("WebSocketManager", () => {
     };
 
     // Mock the global WebSocket constructor
-    global.WebSocket = vi.fn().mockImplementation(() => mockWebSocket) as any;
+    // A function, not an arrow function: the code calls it with `new`.
+    global.WebSocket = vi.fn(function () {
+      return mockWebSocket;
+    }) as any;
 
     // Mock setTimeout and clearTimeout for reconnection testing
     vi.useFakeTimers();
@@ -321,9 +323,9 @@ describe("WebSocketManager", () => {
 
         // Mock a new WebSocket for each reconnection attempt
         if (i < 9) {
-          global.WebSocket = vi
-            .fn()
-            .mockImplementation(() => mockWebSocket) as any;
+          global.WebSocket = vi.fn(function () {
+            return mockWebSocket;
+          }) as any;
         }
       }
 
