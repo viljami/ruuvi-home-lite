@@ -1,13 +1,11 @@
-# GitHub Pages Configuration
+# GitHub Pages: this folder (/docs on main), built by Jekyll.
 title: Ruuvi Home Lite
-description: Minimal Ruuvi sensor data visualization with real-time graphs
+description: A self-hosted dashboard for RuuviTag and Ruuvi Air sensors, on a Raspberry Pi 5
 theme: jekyll-theme-cayman
 
-# Site settings
-show_downloads: true
-google_analytics:
-
-# GitHub metadata
 github:
-  repository_url: https://github.com/your-username/ruuvi-home-lite
+  repository_url: https://github.com/viljami/ruuvi-home-lite
   is_project_page: true
+
+exclude:
+  - README.md

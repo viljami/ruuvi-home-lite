@@ -16,10 +16,10 @@ To enable GitHub Pages for this repository:
 
 1. Go to the repository settings on GitHub
 2. Navigate to the "Pages" section
-3. Under "Source", select the branch and the `/docs` folder
+3. Under "Source", choose "Deploy from a branch", then `main` and the `/docs` folder
 4. Save the settings
 
-Your site will be published at `https://[username].github.io/ruuvi-home-lite/` or your custom domain if configured.
+The site is published at `https://viljami.github.io/ruuvi-home-lite/`.
 
 ## Customization
 

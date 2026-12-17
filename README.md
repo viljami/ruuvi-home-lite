@@ -238,7 +238,8 @@ bucket. A day holds about 1.35 million readings for 20 tags, and Edgewit
 aggregates about 7 to 8 million readings per second, so the long views read
 hourly rollups. An Edgewit index rollup job (OpenSearch's `_plugins/_rollup`)
 keeps one document per sensor per hour, with the minimum, maximum and average
-of temperature and humidity, in the index `ruuvi-hourly`. Edgewit answers the
+of temperature and humidity and the average of each Ruuvi Air value, in the
+index `ruuvi-hourly`. Edgewit answers the
 same aggregation on that index from those summaries.
 
 - **The job rolls up an hour 6 hours after it ended**, once, and the long
