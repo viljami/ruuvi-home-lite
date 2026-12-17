@@ -90,10 +90,16 @@ The wizard:
 2. when the fleet has no device, lists your devices and moves the one you
    pick into it, so a Pi already running balenaOS in another fleet works;
 3. pushes `balena/` as a release;
-4. sets random passwords and the Edgewit token as service variables, once:
+4. asks for the gateway's MQTT password (type the one your gateway already
+   has, or press Enter for a random one), and sets it, a random backend
+   password and the Edgewit token as service variables, once:
    `NATS_GATEWAY_PASS` and `NATS_BACKEND_PASS` on `nats`, `NATS_PASS` and
    `EDGEWIT_TOKEN` on `ruuvi-app`, `EDGEWIT_AUTH_TOKEN` on `edgewit`;
-5. prints the gateway's MQTT password and the device's addresses.
+5. prints the gateway's MQTT user and password and the device's addresses.
+
+To change the gateway password later, set `NATS_GATEWAY_PASS` on `nats` in
+the dashboard or with `balena env set NATS_GATEWAY_PASS <password> --fleet
+<fleet> --service nats`; the service restarts with it.
 
 Set the other
 [settings](#settings), such as `RETENTION_DAYS` or `ADMIN_PASSWORD`, as
@@ -144,8 +150,8 @@ gateway's web UI, under Cloud options, choose **MQTT**:
 | --- | --- |
 | Server | the Pi's address |
 | Port | `1883` (transport TCP) |
-| Username | `gateway` |
-| Password | `NATS_GATEWAY_PASS` from `.env` |
+| Username | `gateway` (exactly this; NATS knows no other gateway user) |
+| Password | `NATS_GATEWAY_PASS` (from `.env`, or the `nats` service variables on balena) |
 | Topic prefix | `ruuvi/<gateway MAC>` (the default) |
 | Data format | Raw, or Raw and decoded |
 | Sending interval | `0`, so every advertisement is sent |

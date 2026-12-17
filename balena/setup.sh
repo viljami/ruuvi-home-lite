@@ -129,6 +129,22 @@ TEXT
   fi
 }
 
+# The gateway's MQTT password: typed, to keep the one the gateway already
+# has, or random for Enter. NATS reads it as a bare word in its config, so
+# it must start with a letter and hold no spaces or quotes.
+gateway_password() {
+  local pass
+  read -r -s -p "Gateway MQTT password (Enter for a random one): " pass
+  echo >&2
+  if [ -z "$pass" ]; then
+    random
+    return 0
+  fi
+  [[ "$pass" =~ ^[A-Za-z][A-Za-z0-9._~-]{7,}$ ]] ||
+    die "use 8 or more letters, digits or . _ ~ -, starting with a letter"
+  printf '%s' "$pass"
+}
+
 # Sets a service variable without putting the value on the command line:
 # `balena env set NAME` reads the value from its own environment.
 set_var() {
@@ -161,8 +177,8 @@ if grep -q '"NATS_GATEWAY_PASS"' <<<"$nats_vars"; then
   say "Passwords are already set; keeping them"
   GATEWAY_PASS=""
 else
-  say "Setting random passwords and the Edgewit token"
-  GATEWAY_PASS="$(random)"
+  GATEWAY_PASS="$(gateway_password)"
+  say "Setting the passwords and the Edgewit token"
   backend_pass="$(random)"
   token="$(random)"
   set_var nats NATS_GATEWAY_PASS "$GATEWAY_PASS"
