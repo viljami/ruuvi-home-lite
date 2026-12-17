@@ -9,22 +9,18 @@ import {
 } from "../sensor-store.js";
 import { EdgewitClient } from "./client.js";
 import { bulkBody, parseBulkResponse, type BulkItemResult } from "./bulk.js";
-import {
-  DAY,
-  readingsIndexBody,
-  retentionSettings,
-} from "./readings-index.js";
+import { DAY, readingsIndexBody, retentionSettings } from "./readings-index.js";
 import {
   aggregatedQuery,
   lastDayQuery,
   mergeRows,
-  newestReadingQuery,
+  latestReadingsQuery,
+  newestReadingsBody,
   parseAggregated,
   parseLastDay,
-  parseNewestReading,
-  parseRecentSensors,
+  parseLatestReadings,
+  parseNewestReadings,
   parseSensorKeys,
-  recentSensorsQuery,
   rolledUpSensorsQuery,
 } from "./queries.js";
 import {
@@ -108,7 +104,12 @@ export class EdgewitStore implements ReadingStore {
   async rollupState(): Promise<RollupState & { exists: boolean }> {
     const job = await this.client.send("GET", this.jobPath);
     if (job.status === 404) {
-      return { exists: false, watermark: null, status: null, failureReason: null };
+      return {
+        exists: false,
+        watermark: null,
+        status: null,
+        failureReason: null,
+      };
     }
     const explain = await this.client.expect("GET", `${this.jobPath}/_explain`);
     return {
@@ -131,6 +132,24 @@ export class EdgewitStore implements ReadingStore {
       ),
       [409],
     );
+  }
+
+  // Lets the hourly summaries expire like the readings. The job's target is
+  // created by its first run ("missing" until then); one created before
+  // Edgewit 2.0.0 has no timestamp field and refuses a retention.
+  async applyRollupRetention(): Promise<"applied" | "missing" | "refused"> {
+    const { hourlyIndex, retentionDays } = this.options;
+    const response = await this.client.expect(
+      "PUT",
+      `/${hourlyIndex}/_settings`,
+      retentionSettings(retentionDays),
+      [400, 404],
+    );
+    return response.status === 404
+      ? "missing"
+      : response.status === 400
+        ? "refused"
+        : "applied";
   }
 
   // Runs a failed job again.
@@ -232,34 +251,30 @@ export class EdgewitStore implements ReadingStore {
     const now = this.now();
     const { watermark } = await this.rollupState();
     const recentFrom = Math.max(watermark ?? 0, now - RECENT_SENSORS_SECONDS);
-    const sensors = parseRecentSensors(
-      (await this.search(readingsIndex, recentSensorsQuery(recentFrom))).body,
+    const readings = parseLatestReadings(
+      (await this.search(readingsIndex, latestReadingsQuery(recentFrom))).body,
+      now,
     );
     if (watermark !== null) {
-      const known = new Set(sensors.map((s) => s.sensorMac));
+      const known = new Set(readings.map((r) => r.sensorMac));
       const quiet = parseSensorKeys(
         (await this.search(hourlyIndex, rolledUpSensorsQuery(watermark))).body,
       ).filter((mac) => !known.has(mac));
       if (quiet.length > 0) {
-        const lastDays = await this.search(
-          hourlyIndex,
-          lastDayQuery(quiet, watermark),
+        const lastDays = parseLastDay(
+          (await this.search(hourlyIndex, lastDayQuery(quiet, watermark))).body,
         );
-        sensors.push(...parseLastDay(lastDays.body));
+        if (lastDays.length > 0) {
+          const newest = await this.client.expect(
+            "POST",
+            "/_msearch",
+            newestReadingsBody(readingsIndex, lastDays),
+          );
+          readings.push(...parseNewestReadings(newest.body, now));
+        }
       }
     }
-    const readings = await Promise.all(
-      sensors.map(async ({ sensorMac, since }) =>
-        parseNewestReading(
-          (await this.search(readingsIndex, newestReadingQuery(sensorMac, since)))
-            .body,
-          now,
-        ),
-      ),
-    );
-    return readings
-      .filter((r): r is LatestSensorReading => r !== null)
-      .sort((a, b) => a.sensorMac.localeCompare(b.sensorMac));
+    return readings.sort((a, b) => a.sensorMac.localeCompare(b.sensorMac));
   }
 
   async isHealthy(): Promise<boolean> {

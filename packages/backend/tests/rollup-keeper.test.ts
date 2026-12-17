@@ -6,6 +6,7 @@ function fakeStore(state: {
   exists: boolean;
   watermark: number | null;
   status?: string | null;
+  retention?: "applied" | "missing" | "refused";
 }) {
   return {
     rollupState: vi.fn(async () => ({
@@ -17,6 +18,7 @@ function fakeStore(state: {
     createRollupJob: vi.fn(async () => {}),
     restartRollupJob: vi.fn(async () => {}),
     deleteRollups: vi.fn(async () => ["h"]),
+    applyRollupRetention: vi.fn(async () => state.retention ?? "applied"),
   };
 }
 
@@ -43,7 +45,11 @@ describe("RollupKeeper", () => {
     expect(store.restartRollupJob).not.toHaveBeenCalled();
     expect(rollups.status.watermark).toBe("1970-01-01T02:00:00.000Z");
 
-    const failed = fakeStore({ exists: true, watermark: 7200, status: "failed" });
+    const failed = fakeStore({
+      exists: true,
+      watermark: 7200,
+      status: "failed",
+    });
     await keeper(failed, () => true).check();
     expect(failed.restartRollupJob).toHaveBeenCalledOnce();
   });
@@ -69,8 +75,44 @@ describe("RollupKeeper", () => {
     expect(store.deleteRollups).toHaveBeenCalledOnce();
   });
 
+  it("sets the retention on the rollup index once it exists", async () => {
+    const store = fakeStore({
+      exists: true,
+      watermark: 7200,
+      retention: "missing",
+    });
+    const rollups = keeper(store, () => true);
+    await rollups.check();
+    expect(store.applyRollupRetention).toHaveBeenCalledOnce();
+    store.applyRollupRetention.mockResolvedValueOnce("applied");
+    await rollups.check();
+    await rollups.check(); // set: not asked again
+    expect(store.applyRollupRetention).toHaveBeenCalledTimes(2);
+    expect(store.deleteRollups).not.toHaveBeenCalled();
+  });
+
+  it("rebuilds a rollup index that refuses a retention, then sets it", async () => {
+    const store = fakeStore({
+      exists: true,
+      watermark: 7200,
+      retention: "refused",
+    });
+    const rollups = keeper(store, () => true);
+    await rollups.check();
+    expect(store.deleteRollups).toHaveBeenCalledOnce();
+    expect(store.createRollupJob).toHaveBeenCalledOnce();
+    expect(rollups.status.rebuilds).toBe(1);
+    store.applyRollupRetention.mockResolvedValueOnce("applied");
+    await rollups.check();
+    expect(store.applyRollupRetention).toHaveBeenCalledTimes(2);
+    expect(store.deleteRollups).toHaveBeenCalledOnce();
+  });
+
   it("counts nothing as late before the first watermark", () => {
-    const rollups = keeper(fakeStore({ exists: false, watermark: null }), () => true);
+    const rollups = keeper(
+      fakeStore({ exists: false, watermark: null }),
+      () => true,
+    );
     rollups.onStored(0);
     expect(rollups.status.lateReadings).toBe(0);
   });

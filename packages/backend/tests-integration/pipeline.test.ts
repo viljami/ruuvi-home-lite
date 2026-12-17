@@ -180,6 +180,11 @@ run("pipeline against real NATS and Edgewit", () => {
     expect(await weekTotal()).toBe(10);
     await rollUp();
     expect(await count(hourlyIndex)).toBeGreaterThan(0);
+    // The summaries expire like the readings.
+    const settings = await client.expect("GET", `/${hourlyIndex}/_settings`);
+    expect(settings.body[hourlyIndex].settings.index.data.retention).toBe(
+      String(config.edgewit.retentionDays),
+    );
     expect(await weekTotal()).toBe(10);
 
     const week = await store.getAggregatedHistoricalData("week");
