@@ -23,8 +23,11 @@ RUN apk add --no-cache dumb-init curl && \
 
 WORKDIR /app
 
-# node_modules holds the workspace links, including @ruuvi-home/shared
+# node_modules holds the workspace links: @ruuvi-home/shared points at
+# /app/packages/shared, which needs its manifest and build
 COPY --from=builder --chown=ruuvi:nodejs /app/node_modules ./node_modules
+COPY --from=builder --chown=ruuvi:nodejs /app/packages/shared/package.json ./packages/shared/
+COPY --from=builder --chown=ruuvi:nodejs /app/packages/shared/dist ./packages/shared/dist
 COPY --from=builder --chown=ruuvi:nodejs /app/packages/backend/dist ./
 COPY --from=builder --chown=ruuvi:nodejs /app/packages/frontend/dist ./public
 
