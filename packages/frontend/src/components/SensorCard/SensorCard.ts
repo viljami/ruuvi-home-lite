@@ -1,5 +1,6 @@
 import type { SensorReadingWithAge } from "../../types/index.js";
 import { TimeFormatter } from "../../utils/TimeFormatter.js";
+import { airSummary } from "../../utils/AirQuality.js";
 import "./SensorCard.css";
 
 export interface SensorCardConfig {
@@ -30,6 +31,7 @@ export class SensorCard extends HTMLElement {
   private leftContainer: HTMLDivElement | null = null;
   private tempElement: HTMLDivElement | null = null;
   private humidityElement: HTMLDivElement | null = null;
+  private airElement: HTMLDivElement | null = null;
   private macElement: HTMLDivElement | null = null;
   private ageElement: HTMLDivElement | null = null;
 
@@ -188,6 +190,32 @@ export class SensorCard extends HTMLElement {
     if (this.ageElement && shouldShowAge) {
       this.ageElement.textContent = ageText;
     }
+
+    this.renderAir();
+  }
+
+  // A Ruuvi Air's CO2 and PM2.5, before the name; nothing for a RuuviTag.
+  private renderAir(): void {
+    const air = airSummary(this.config.reading);
+    if (!air) {
+      this.airElement?.remove();
+      this.airElement = null;
+      return;
+    }
+    if (!this.airElement && this.leftContainer) {
+      this.airElement = document.createElement("div");
+      this.airElement.className = "sensor-air";
+      this.leftContainer.insertBefore(this.airElement, this.macElement);
+    }
+    if (this.airElement) {
+      this.airElement.textContent = air.text;
+      this.airElement.title = air.title;
+      if (air.co2Level) {
+        this.airElement.dataset.co2 = air.co2Level;
+      } else {
+        delete this.airElement.dataset.co2;
+      }
+    }
   }
 
   private handleClick = (e: MouseEvent): void => {
@@ -252,10 +280,13 @@ export class SensorCard extends HTMLElement {
     const currentAge = this.ageElement?.textContent;
     const newAge = TimeFormatter.formatAge(secondsAgo);
     const wasActive = this.classList.contains("sensor-active");
+    const currentAir = this.airElement?.textContent ?? null;
+    const newAir = airSummary(this.config.reading)?.text ?? null;
 
     // Only update if there are meaningful changes
     if (
       currentTemp === newTemp &&
+      currentAir === newAir &&
       currentAge === newAge &&
       this.isOffline === secondsAgo > 300 &&
       wasActive === !!this.config.isActive
@@ -291,6 +322,7 @@ export class SensorCard extends HTMLElement {
     this.leftContainer = null;
     this.tempElement = null;
     this.humidityElement = null;
+    this.airElement = null;
     this.macElement = null;
     this.ageElement = null;
   }

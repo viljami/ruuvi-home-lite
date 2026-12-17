@@ -570,4 +570,37 @@ describe("SensorCard", () => {
       expect(removeEventListenerSpy).toHaveBeenCalled();
     });
   });
+
+  describe("Ruuvi Air", () => {
+    const card = (reading: SensorReadingWithAge) =>
+      new SensorCard({
+        reading,
+        sensorIndex: 0,
+        colors,
+        sensorNames: mockSensorNames,
+        isAdmin: false,
+        onHover: mockOnHover,
+        onEditName: mockOnEditName,
+      });
+
+    it("shows no air quality for a RuuviTag", () => {
+      expect(card(mockReading).querySelector(".sensor-air")).toBeNull();
+    });
+
+    it("shows CO2 and PM2.5 before the name, coloured by the CO2 level", () => {
+      const element = card({ ...mockReading, co2: 1600, pm25: 12.3 });
+      const air = element.querySelector<HTMLElement>(".sensor-air")!;
+      expect(air.textContent).toBe("CO₂ 1600 · PM2.5 12.3");
+      expect(air.dataset.co2).toBe("high");
+      expect(air.nextElementSibling?.className).toBe("sensor-mac");
+    });
+
+    it("updates the values of a live reading", () => {
+      const element = card({ ...mockReading, co2: 600 });
+      element.update({ reading: { ...mockReading, co2: 1100 } });
+      const air = element.querySelector<HTMLElement>(".sensor-air")!;
+      expect(air.textContent).toBe("CO₂ 1100");
+      expect(air.dataset.co2).toBe("elevated");
+    });
+  });
 });
