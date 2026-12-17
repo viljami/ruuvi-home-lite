@@ -8,7 +8,6 @@ export default defineConfig({
     emptyOutDir: true,
     sourcemap: true,
     target: "es2020",
-    minify: "esbuild",
   },
   server: {
     port: 3000,
@@ -21,8 +20,11 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      "@ruuvi-home/shared": resolve(__dirname, "../shared/src/index.ts"),
-      "@": resolve(__dirname, "src"),
+      "@ruuvi-home/shared": resolve(
+        import.meta.dirname,
+        "../shared/src/index.ts",
+      ),
+      "@": resolve(import.meta.dirname, "src"),
     },
   },
   define: {
@@ -34,9 +36,6 @@ export default defineConfig({
     setupFiles: [],
     include: ["src/**/*.{test,spec}.{js,ts}"],
     exclude: ["node_modules", "dist"],
-  },
-  esbuild: {
-    target: "es2020",
   },
   optimizeDeps: {
     include: [],

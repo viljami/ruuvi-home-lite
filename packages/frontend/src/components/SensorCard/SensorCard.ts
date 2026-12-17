@@ -83,8 +83,8 @@ export class SensorCard extends HTMLElement {
     this.className = `${this.isOffline ? "sensor-offline" : ""} ${this.config.isActive ? "sensor-active" : ""}`;
     this.style.setProperty("--sensor-color", this.sensorColor);
     this.style.cursor = "pointer";
-    // @ts-ignore webkit specific style
-    this.style.webkitTapHighlightColor = "transparent"; // Prevent iOS default gray touch highlight
+    // Prevent iOS default gray touch highlight
+    this.style.setProperty("-webkit-tap-highlight-color", "transparent");
     this.setAttribute("data-sensor-mac", this.config.reading.sensorMac);
 
     const ageText = TimeFormatter.formatAge(secondsAgo);

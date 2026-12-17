@@ -1,5 +1,5 @@
 // Test setup for frontend components
-import { beforeAll, beforeEach, afterEach, vi } from "vitest";
+import { beforeAll, afterEach, vi } from "vitest";
 
 // Mock Canvas API for chart testing
 beforeAll(() => {

@@ -1,7 +1,7 @@
 # Ruuvi Home Lite
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Node.js](https://img.shields.io/badge/Node.js-22+-green.svg)](https://nodejs.org/)
+[![Node.js](https://img.shields.io/badge/Node.js-24+-green.svg)](https://nodejs.org/)
 
 A self-hosted dashboard for RuuviTag and Ruuvi Air sensors behind a Ruuvi
 Gateway. Every gateway message is kept for 3 years in a
