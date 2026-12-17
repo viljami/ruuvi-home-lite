@@ -32,7 +32,7 @@ Build like LEGO.
 ### Module Guidelines
 
 - One or two responsibilities per module.
-- Unit tests required. Use `rstest` to keep tests DRY.
+- Unit tests required (Vitest). Use `it.each` to keep tests DRY.
 - One module per file.
 - Functions count as modules.
 - Max 500 lines of implementation per file.
@@ -76,7 +76,7 @@ Build like LEGO.
 ## 🔁 CI/CD Best Practices
 
 - All code must pass tests before merging.
-- Enforce formatters and linters (`clippy`, `prettier`, etc.) in CI.
+- Enforce formatters and linters (Prettier, ESLint, `tsc`, ShellCheck) in CI.
 - Keep branches short-lived and feedback loops tight.
 
 ## 🧭 When in Doubt

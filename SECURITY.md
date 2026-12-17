@@ -4,10 +4,12 @@
 
 If you discover a security vulnerability in Ruuvi Home Lite, please report it responsibly:
 
-1. **DO NOT** create a public GitHub issue
-2. Send an email to the maintainers describing the vulnerability
-3. Include steps to reproduce the issue
-4. Allow reasonable time for the issue to be addressed before public disclosure
+1. **Do not** create a public GitHub issue.
+2. Report it privately: on GitHub, open the repository's Security tab and
+   choose "Report a vulnerability", or contact the maintainer (viljami on
+   GitHub).
+3. Include steps to reproduce the issue.
+4. Allow reasonable time for a fix before public disclosure.
 
 ## Security Features
 
@@ -19,7 +21,10 @@ If you discover a security vulnerability in Ruuvi Home Lite, please report it re
   (`deploy/nats/nats.conf`).
 - **Edgewit token**: Edgewit requires a token on every request. The backend
   reads it from `secrets/edgewit_token`. Edgewit publishes no port.
-- **Admin password**: renaming sensors in the dashboard needs `ADMIN_PASSWORD`.
+- **Admin password**: renaming sensors in the dashboard needs `ADMIN_PASSWORD`,
+  which the installer and the balena wizard ask for (or make at random). A
+  login lasts 24 hours. The password crosses the LAN in clear text unless the
+  dashboard serves HTTPS.
 
 ### Password Security
 
@@ -32,9 +37,12 @@ If you discover a security vulnerability in Ruuvi Home Lite, please report it re
 - **No hardcoded credentials**: secrets come from the environment or from
   `*_FILE` paths at runtime. Test values are obviously fake (`test-token`,
   `changeme`).
-- **Rotation**: delete the value from `.env` or `secrets/`, run the installer
-  again (or `make setup` and `make up`), then update the gateway's MQTT
-  password.
+- **Rotation**: put a new value in `.env` (a letter, then letters and
+  digits), or delete `secrets/edgewit_token` to have a new token made, then
+  run the installer again (or `make up`) to restart with it. After changing
+  `NATS_GATEWAY_PASS`, type the new password into the gateway. On balena,
+  change the service variables instead; the services restart by
+  themselves.
 
 ### Network Security
 
@@ -90,13 +98,16 @@ Never commit the following files to version control:
 - `.env`: NATS passwords and settings
 - `secrets/`: the Edgewit token
 - `*.key`: private keys for TLS certificates
-- `logs/`: logs may contain sensitive information
 
 ### Dependencies
 
 This project uses few runtime dependencies to keep the attack surface small:
 - `@nats-io/transport-node`, `@nats-io/jetstream`, `@nats-io/kv`: NATS client
+- `express` and `cors`: HTTP server
 - `ws`: WebSocket server
+- `winston`: logging
+
+The dashboard has no runtime dependencies beyond the shared types.
 
 Run `npm audit` regularly to check for known vulnerabilities in dependencies.
 
@@ -108,8 +119,8 @@ Run `npm audit` regularly to check for known vulnerabilities in dependencies.
 - **User Control**: Users have full control over their sensor data
 - **Data Portability**: Edgewit answers the OpenSearch search API, and the
   stream can be read with any NATS client
-- **Right to Erasure**: `make down` and removing the `nats_data` and
-  `edgewit_data` volumes deletes all collected data
+- **Right to Erasure**: `install.sh --uninstall --purge` deletes all
+  collected data (in a clone: `make down`, then remove the data volumes)
 
 ### Data Minimization
 
@@ -121,11 +132,5 @@ Run `npm audit` regularly to check for known vulnerabilities in dependencies.
 
 Security updates will be published as GitHub releases with clear changelog entries. 
 Monitor the repository for security-related updates and apply them promptly.
-
-## Audit History
-
-- Initial security review: Project inception
-- Dependency audit: Run `npm audit` before each release
-- Security documentation: Updated with each significant feature addition
 
 For questions about security practices or to suggest improvements, please open a GitHub issue with the "security" label.

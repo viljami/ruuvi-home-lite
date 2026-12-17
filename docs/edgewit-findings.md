@@ -40,7 +40,7 @@ Raspberry Pi 5 to be slower.
 | 9 | Aggregation speed: `terms` on `sensorMac`, then `date_histogram`, then `avg`, `min` and `max` on two fields | 1 hour (56k documents): 20 to 50 ms. 1 day (1.35M): 190 to 220 ms. 2 days (2.69M): 340 to 420 ms. That is about 7 to 8 million documents per second. | Cost grows with the documents in range. At that rate a year (about 490M documents) takes about a minute, so the long views read rollups (row 7). With the backend's own rollups, before Edgewit had rollup jobs, over the same 2.69M readings: rolling up 49 hours took 240 ms, and the week, month and year views from rollups took 17, 5 and 3 ms. |
 | 10 | Disk per document | About 95 bytes (256 MB for 2.69M documents, 12 numeric and keyword fields) | About 47 GB a year and 140 GB over 3 years for 20 tags |
 | 11 | Bulk ingest, one client, 5,000 documents per `_bulk` | About 19,000 documents per second | Sets how fast `make reindex` replays 3 years, about 1.5 billion messages |
-| 12 | Memory | The Edgewit memory benchmark stops at 1 million documents | This workload grows to about 1.5 billion. The M4 soak charts RSS against the document count. |
+| 12 | Memory | The Edgewit memory benchmark stops at 1 million documents | This workload grows to about 1.5 billion. Memory at that size is not measured yet. |
 
 ## Not needed here
 

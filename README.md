@@ -11,7 +11,10 @@ OpenSearch-compatible search engine, and the dashboard draws from Edgewit
 queries plus a live WebSocket stream. It is built for a Raspberry Pi 5 with
 an SSD.
 
-![Ruuvi Home Lite Dashboard](docs/assets/images/screenshot-dark.png)
+**Website: [viljami.github.io/ruuvi-home-lite](https://viljami.github.io/ruuvi-home-lite/)**,
+with a quick start and screenshots.
+
+![Ruuvi Home Lite: temperature and humidity of four rooms, with CO₂, PM2.5 and VOC lanes from two Ruuvi Airs](docs/assets/images/screenshot-dark.png)
 
 **Local network only.** Never expose it to the internet. See
 [`SECURITY.md`](SECURITY.md).
@@ -274,8 +277,8 @@ An app that finds the monthly indices of earlier versions
 
 Measured on 4 x86 cores with synthetic data for 20 RuuviTags. Each tag sends
 an advertisement about every 1.3 s, which is about 15.6 messages per second,
-1.35 million a day and 490 million a year. The M4 soak on a Pi repeats these
-numbers with real gateway data.
+1.35 million a day and 490 million a year. These numbers are not yet
+repeated on a Pi with real gateway data.
 
 | Store | Per message | Per year, 20 tags | 3 years |
 | --- | --- | --- | --- |
