@@ -3,12 +3,13 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Node.js](https://img.shields.io/badge/Node.js-22+-green.svg)](https://nodejs.org/)
 
-A self-hosted dashboard for RuuviTag sensors behind a Ruuvi Gateway. Every
-gateway message is kept for 3 years in a [NATS](https://nats.io) JetStream
-stream, the source of truth. The backend indexes every reading into
-[Edgewit](https://github.com/viljami/edgewit), an OpenSearch-compatible search
-engine, and the dashboard draws from Edgewit queries plus a live WebSocket
-stream. It is built for a Raspberry Pi 5 with an SSD.
+A self-hosted dashboard for RuuviTag and Ruuvi Air sensors behind a Ruuvi
+Gateway. Every gateway message is kept for 3 years in a
+[NATS](https://nats.io) JetStream stream, the source of truth. The backend
+indexes every reading into [Edgewit](https://github.com/viljami/edgewit), an
+OpenSearch-compatible search engine, and the dashboard draws from Edgewit
+queries plus a live WebSocket stream. It is built for a Raspberry Pi 5 with
+an SSD.
 
 ![Ruuvi Home Lite Dashboard](docs/assets/images/screenshot-dark.png)
 
@@ -168,6 +169,15 @@ reading the gateway sends while NATS is down is lost, so keep NATS running.
 Once NATS has received a message, JetStream keeps it. The gateway's retained
 `gw_status` messages are stored in the stream and skipped by the indexer.
 Gaps can be counted from each tag's `measurementSequence`.
+
+**Sensors.** The app decodes Ruuvi's data formats 5 (RuuviTag), 3 (older
+RuuviTag firmware), and 6 and E1 (Ruuvi Air: PM1.0 to PM10, CO2, VOC and
+NOx indices, light, and a flag while its sensors calibrate). A Ruuvi Air
+sends every measurement in both 6 and E1; once a sensor's E1 is heard, its
+format 6 copies are skipped, as Ruuvi recommends. Messages in other formats
+stay in the stream, so a later version can index them with a rebuild
+([below](#rebuild-edgewit-from-the-stream)). The dashboard does not show the
+air quality values yet; they are stored and returned by the API.
 
 ## Retention
 

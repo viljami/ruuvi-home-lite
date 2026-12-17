@@ -1,4 +1,4 @@
-import { RuuviDecoder } from "./ruuvi-decoder.js";
+import { decodeRuuvi, type RuuviDataFormat } from "./ruuvi-decoder.js";
 import type { ExtendedSensorReading } from "@ruuvi-home/shared";
 
 // Parses one Ruuvi Gateway message, as stored in the JetStream stream, into
@@ -6,9 +6,11 @@ import type { ExtendedSensorReading } from "@ruuvi-home/shared";
 
 const MAX_MESSAGE_BYTES = 8192;
 const MAX_TOPIC_LENGTH = 256;
-const MAX_BLE_HEX_LENGTH = 200;
-const RUUVI_MANUFACTURER_MARKER = "9904"; // 0x0499, little endian
-const RUUVI_PAYLOAD_HEX_LENGTH = 48; // data format 5: 24 bytes
+// A legacy advertisement holds 31 bytes and an extended one (format E1)
+// up to 255; anything longer is not a single advertisement.
+const MAX_BLE_HEX_LENGTH = 510;
+const MANUFACTURER_DATA = 0xff;
+const RUUVI_COMPANY_ID = 0x0499; // sent little endian: 99 04
 
 export type ParseFailure =
   | "gateway-status"
@@ -20,7 +22,7 @@ export type ParseFailure =
   | "no-temperature";
 
 export type ParseResult =
-  | { ok: true; reading: ExtendedSensorReading }
+  | { ok: true; reading: ExtendedSensorReading; dataFormat: RuuviDataFormat }
   | { ok: false; reason: ParseFailure };
 
 // The gateway's own online/offline messages: `<prefix>/gw_status`.
@@ -41,18 +43,38 @@ export function isValidTopic(topicOrSubject: string): boolean {
   );
 }
 
+// The Ruuvi payload (format byte first) of an advertisement, as hex: the
+// manufacturer specific data with company id 0x0499. The advertisement is
+// a list of structures, each a length byte, a type byte and length - 1
+// bytes of data; walking them never mistakes data bytes for a header.
 export function extractRuuviFromBle(bleHex: string): string | null {
-  if (bleHex.length > MAX_BLE_HEX_LENGTH || !/^[0-9A-Fa-f]*$/.test(bleHex)) {
+  if (
+    bleHex.length > MAX_BLE_HEX_LENGTH ||
+    !/^([0-9A-Fa-f]{2})*$/.test(bleHex)
+  ) {
     return null;
   }
-  const upper = bleHex.toUpperCase();
-  const markerIndex = upper.indexOf(RUUVI_MANUFACTURER_MARKER);
-  if (markerIndex === -1) {
-    return null;
+  const bytes = Buffer.from(bleHex, "hex");
+  let at = 0;
+  while (at < bytes.length) {
+    const length = bytes[at]!;
+    const end = at + 1 + length;
+    if (length === 0 || end > bytes.length) {
+      return null;
+    }
+    if (
+      length >= 4 &&
+      bytes[at + 1] === MANUFACTURER_DATA &&
+      bytes.readUInt16LE(at + 2) === RUUVI_COMPANY_ID
+    ) {
+      return bytes
+        .subarray(at + 4, end)
+        .toString("hex")
+        .toUpperCase();
+    }
+    at = end;
   }
-  const start = markerIndex + RUUVI_MANUFACTURER_MARKER.length;
-  const payload = upper.slice(start, start + RUUVI_PAYLOAD_HEX_LENGTH);
-  return payload.length === RUUVI_PAYLOAD_HEX_LENGTH ? payload : null;
+  return null;
 }
 
 function sensorMacFromTopic(parts: string[], fallback: string): string {
@@ -91,7 +113,7 @@ export function parseGatewayMessage(
   }
 
   const ruuviHex = extractRuuviFromBle(data);
-  const decoded = ruuviHex ? RuuviDecoder.decode(ruuviHex) : null;
+  const decoded = ruuviHex ? decodeRuuvi(ruuviHex) : null;
   if (!decoded) {
     return { ok: false, reason: "not-ruuvi" };
   }
@@ -120,6 +142,20 @@ export function parseGatewayMessage(
       accelerationX: decoded.accelerationX,
       accelerationY: decoded.accelerationY,
       accelerationZ: decoded.accelerationZ,
+      ...(decoded.dataFormat === 6 || decoded.dataFormat === 0xe1
+        ? {
+            pm1: decoded.pm1,
+            pm25: decoded.pm25,
+            pm4: decoded.pm4,
+            pm10: decoded.pm10,
+            co2: decoded.co2,
+            vocIndex: decoded.vocIndex,
+            noxIndex: decoded.noxIndex,
+            luminosity: decoded.luminosity,
+            calibrating: decoded.calibrating,
+          }
+        : {}),
     },
+    dataFormat: decoded.dataFormat,
   };
 }

@@ -1,13 +1,15 @@
 import type { ExtendedSensorReading } from "@ruuvi-home/shared";
 import { parseGatewayMessage } from "../gateway-message.js";
 import { findInvalidField } from "../reading-validator.js";
+import { PreferExtended } from "./prefer-extended.js";
 import type { BulkItemResult } from "../edgewit/bulk.js";
 
 // Decides what happens to each message of a fetched batch. Pure: the
 // ingester applies the decisions to real JetStream messages.
 //
-// - ack:  done (stored, already stored, a gateway status message, or a
-//         reading older than the retention window)
+// - ack:  done (stored, already stored, a gateway status message, a
+//         reading older than the retention window, or a Ruuvi Air's format 6
+//         twin of an E1 reading)
 // - term: can never be stored (unparseable, invalid, rejected by the
 //         mapping); it stays in the stream for replay after a fix
 // - nak:  try again later (Edgewit down or overloaded)
@@ -31,9 +33,11 @@ export interface Plan {
 
 // `oldestKeptSeconds`: readings before it are past retention. A replay of
 // the stream skips them instead of writing what Edgewit would expire.
+// `formats` remembers which sensors send E1; keep one across batches.
 export function planBatch(
   messages: IncomingMessage[],
   oldestKeptSeconds: number,
+  formats: PreferExtended = new PreferExtended(),
 ): Plan {
   const plan: Plan = { writes: [], decided: [] };
   messages.forEach((message, index) => {
@@ -56,6 +60,15 @@ export function planBatch(
         message: index,
         decision: "term",
         reason: `invalid ${invalid}`,
+      });
+      return;
+    }
+    const { sensorMac, timestamp } = parsed.reading;
+    if (!formats.keep(sensorMac, parsed.dataFormat, timestamp)) {
+      plan.decided.push({
+        message: index,
+        decision: "ack",
+        reason: "format 6, the sensor sends E1",
       });
       return;
     }

@@ -263,7 +263,32 @@ export function parseNewestReading(
     accelerationX: numberOrNull(source.accelerationX),
     accelerationY: numberOrNull(source.accelerationY),
     accelerationZ: numberOrNull(source.accelerationZ),
+    ...airFields(source),
     secondsAgo: nowSeconds - source.timestamp,
+  };
+}
+
+const AIR_NUMBERS = [
+  "pm1",
+  "pm25",
+  "pm4",
+  "pm10",
+  "co2",
+  "vocIndex",
+  "noxIndex",
+  "luminosity",
+] as const;
+
+// A Ruuvi Air's fields, only when the reading has any: a RuuviTag's
+// reading keeps its shape.
+function airFields(source: any) {
+  if (!AIR_NUMBERS.some((f) => f in source) && !("calibrating" in source)) {
+    return {};
+  }
+  return {
+    ...Object.fromEntries(AIR_NUMBERS.map((f) => [f, numberOrNull(source[f])])),
+    calibrating:
+      typeof source.calibrating === "boolean" ? source.calibrating : null,
   };
 }
 

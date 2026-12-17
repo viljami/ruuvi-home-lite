@@ -159,6 +159,33 @@ describe("parseNewestReading", () => {
   it("returns null when the sensor has no documents", () => {
     expect(parseNewestReading({ hits: { hits: [] } }, 0)).toBeNull();
   });
+
+  it("returns a Ruuvi Air's fields, and none for a RuuviTag", () => {
+    const body = (source: object) => ({
+      hits: {
+        hits: [
+          {
+            _source: {
+              sensorMac: "aa",
+              temperature: 21,
+              timestamp: 100,
+              ...source,
+            },
+          },
+        ],
+      },
+    });
+    expect(
+      parseNewestReading(body({ co2: 650, pm25: 3.1, calibrating: true }), 100),
+    ).toMatchObject({
+      co2: 650,
+      pm25: 3.1,
+      pm10: null,
+      vocIndex: null,
+      calibrating: true,
+    });
+    expect(parseNewestReading(body({}), 100)).not.toHaveProperty("co2");
+  });
 });
 
 describe("latest reading per sensor", () => {

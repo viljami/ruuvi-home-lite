@@ -9,7 +9,12 @@ import {
 } from "../sensor-store.js";
 import { EdgewitClient } from "./client.js";
 import { bulkBody, parseBulkResponse, type BulkItemResult } from "./bulk.js";
-import { DAY, readingsIndexBody, retentionSettings } from "./readings-index.js";
+import {
+  DAY,
+  readingsIndexBody,
+  readingsMappingUpdate,
+  retentionSettings,
+} from "./readings-index.js";
 import {
   aggregatedQuery,
   lastDayQuery,
@@ -60,7 +65,7 @@ export class EdgewitStore implements ReadingStore {
   }
 
   // Creates the readings index if missing, else applies the configured
-  // retention to it. Safe to call repeatedly.
+  // retention and adds fields newer than the index. Safe to call repeatedly.
   async ensureIndices(): Promise<void> {
     const { readingsIndex, retentionDays } = this.options;
     const exists = await this.client.send("HEAD", `/${readingsIndex}`);
@@ -69,6 +74,11 @@ export class EdgewitStore implements ReadingStore {
         "PUT",
         `/${readingsIndex}/_settings`,
         retentionSettings(retentionDays),
+      );
+      await this.client.expect(
+        "PUT",
+        `/${readingsIndex}/_mapping`,
+        readingsMappingUpdate(),
       );
       return;
     }

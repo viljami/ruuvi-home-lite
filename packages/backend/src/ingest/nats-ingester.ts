@@ -22,6 +22,7 @@ import {
   type Decision,
   type IncomingMessage,
 } from "./batch-plan.js";
+import { PreferExtended } from "./prefer-extended.js";
 
 // Reads Ruuvi Gateway messages from a JetStream stream (fed by the NATS
 // server's MQTT listener) and writes every reading to Edgewit. A message is
@@ -62,6 +63,7 @@ export function streamConfig(
 
 export class NatsIngester extends EventEmitter {
   private running = false;
+  private readonly formats = new PreferExtended();
   private stopped: Promise<void> = Promise.resolve();
   readonly stats: IngestStats = {
     stored: 0,
@@ -162,7 +164,7 @@ export class NatsIngester extends EventEmitter {
       Math.floor(Date.now() / 1000),
       this.config.edgewit.retentionDays,
     );
-    const plan = planBatch(incoming, oldestKept);
+    const plan = planBatch(incoming, oldestKept, this.formats);
 
     for (const { message, decision, reason } of plan.decided) {
       if (decision === "term") {

@@ -14,6 +14,16 @@ export interface ExtendedSensorReading extends SensorReading {
   accelerationX: number | null;
   accelerationY: number | null;
   accelerationZ: number | null;
+  // Ruuvi Air only (data formats 6 and E1); absent for RuuviTags.
+  pm1?: number | null; // µg/m³, E1 only
+  pm25?: number | null;
+  pm4?: number | null; // E1 only
+  pm10?: number | null; // E1 only
+  co2?: number | null; // ppm
+  vocIndex?: number | null;
+  noxIndex?: number | null;
+  luminosity?: number | null; // lux
+  calibrating?: boolean | null;
 }
 
 export interface SensorReadingWithAge extends SensorReading {
