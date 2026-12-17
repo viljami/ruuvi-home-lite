@@ -27,6 +27,7 @@ import type {
   SensorNameDeletedMessage,
   ErrorMessage,
 } from "@ruuvi-home/shared";
+import { pickAirQuality } from "./air-quality.js";
 
 // The built dashboard. The Docker image sets PUBLIC_DIR=/app/public; in the
 // monorepo it is packages/frontend/dist, next to this package's dist/.
@@ -327,12 +328,14 @@ export class WebServer extends EventEmitter {
         ? data.timestamp
         : Math.floor(Date.now() / 1000);
 
-    // Only send minimal data to clients (temperature, humidity, timestamp, sensorMac)
+    // Only send what the dashboard shows: temperature, humidity, a Ruuvi
+    // Air's air quality, the time and the sensor.
     const clientData = {
       sensorMac: sanitizedMac,
       temperature: temperature || 0.0,
       humidity: humidity,
       timestamp: timestamp,
+      ...pickAirQuality(data),
     };
 
     try {
