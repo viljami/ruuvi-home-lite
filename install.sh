@@ -226,8 +226,28 @@ start() {
   compose up -d --remove-orphans
 }
 
+# The dashboard's host port: WEB_PORT in .env, 3000 for installs older than it.
+web_port() {
+  local port
+  port="$(sed -n 's/^WEB_PORT=//p' "$DIR/.env" 2>/dev/null | tail -n 1)"
+  echo "${port:-3000}"
+}
+
 health() {
-  curl -fsk https://localhost:3000/api/health 2>/dev/null || curl -fs http://localhost:3000/api/health 2>/dev/null
+  local port
+  port="$(web_port)"
+  curl -fsk "https://localhost:$port/api/health" 2>/dev/null || curl -fs "http://localhost:$port/api/health" 2>/dev/null
+}
+
+# The dashboard's address, without a port when it is the scheme's default.
+dashboard_url() {
+  local port
+  port="$(web_port)"
+  case "$port" in
+  80) echo "http://$1" ;;
+  443) echo "https://$1" ;;
+  *) echo "http://$1:$port" ;;
+  esac
 }
 
 wait_healthy() {
@@ -259,7 +279,7 @@ summary() {
 
 Ruuvi Home Lite $VERSION is running.
 
-  Dashboard   http://$address:3000
+  Dashboard   $(dashboard_url "$address")
 
 Ruuvi Gateway settings (gateway web UI, Cloud options, MQTT):
 
@@ -303,7 +323,7 @@ do_install() {
 do_status() {
   require_install
   compose ps
-  health || echo "The app does not answer on port 3000."
+  health || echo "The app does not answer on port $(web_port)."
   echo
 }
 

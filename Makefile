@@ -1,6 +1,8 @@
 .PHONY: help setup up up-local down logs status reindex dev build test test-integration type-check lint clean
 
 DOCKER_COMPOSE := $(shell if docker compose version >/dev/null 2>&1; then echo "docker compose"; else echo "docker-compose"; fi)
+# The dashboard's host port: WEB_PORT in .env, 3000 for an .env older than it.
+WEB_PORT = $(or $(shell sed -n 's/^WEB_PORT=//p' .env 2>/dev/null | tail -n 1),3000)
 
 help:
 	@echo "Ruuvi Home Lite: Ruuvi Gateway -> NATS JetStream -> Edgewit -> dashboard"
@@ -27,7 +29,7 @@ setup:
 up: setup
 	@$(DOCKER_COMPOSE) pull
 	@$(DOCKER_COMPOSE) up -d
-	@echo "Dashboard on port 3000. Point the Ruuvi Gateway's MQTT at this host, port 1883."
+	@echo "Dashboard on port $(WEB_PORT). Point the Ruuvi Gateway's MQTT at this host, port 1883."
 
 up-local: setup
 	@$(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.build.yml up --build -d
@@ -40,7 +42,7 @@ logs:
 
 status:
 	@$(DOCKER_COMPOSE) ps
-	@curl -fsk https://localhost:3000/api/health 2>/dev/null || curl -fs http://localhost:3000/api/health || echo "App not answering on port 3000"
+	@curl -fsk https://localhost:$(WEB_PORT)/api/health 2>/dev/null || curl -fs http://localhost:$(WEB_PORT)/api/health || echo "App not answering on port $(WEB_PORT)"
 	@echo
 
 # Edgewit holds only data rebuilt from the stream. Stop the app, delete the

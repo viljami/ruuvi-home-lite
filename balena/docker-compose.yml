@@ -47,6 +47,11 @@ services:
       NATS_USER: backend
       EDGEWIT_URL: http://edgewit:9200
     ports:
+      # The dashboard: http://<device> on 80, https://<device> on 443 once
+      # web-server.crt/.key are in web_certs, and :3000 as before. Balena
+      # takes no variables here: edit a host port to change it.
+      - "80:3000"
+      - "443:3000"
       - "3000:3000"
     volumes:
       - web_certs:/app/certs # optional web-server.crt/.key for HTTPS
