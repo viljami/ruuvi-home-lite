@@ -84,16 +84,18 @@ balena/setup.sh                # or: balena/setup.sh <fleet name>
 
 The wizard:
 
-1. logs in to balenaCloud if needed and creates the fleet (default
-   `ruuvi-home-lite`, device type Raspberry Pi 5) if it does not exist;
-2. pushes `balena/` as a release;
-3. sets random passwords and the Edgewit token as service variables, once:
+1. logs in to balenaCloud if needed and lists your fleets: pick one, or
+   press Enter to create one for the Raspberry Pi 5 (`balena/setup.sh
+   <fleet>` skips the list and creates that fleet if it is missing);
+2. when the fleet has no device, lists your devices and moves the one you
+   pick into it, so a Pi already running balenaOS in another fleet works;
+3. pushes `balena/` as a release;
+4. sets random passwords and the Edgewit token as service variables, once:
    `NATS_GATEWAY_PASS` and `NATS_BACKEND_PASS` on `nats`, `NATS_PASS` and
    `EDGEWIT_TOKEN` on `ruuvi-app`, `EDGEWIT_AUTH_TOKEN` on `edgewit`;
-4. prints the gateway's MQTT password and the device's addresses.
+5. prints the gateway's MQTT password and the device's addresses.
 
-A Pi that already runs balenaOS in another fleet joins this one with
-`balena device move <uuid> --fleet ruuvi-home-lite`. Set the other
+Set the other
 [settings](#settings), such as `RETENTION_DAYS` or `ADMIN_PASSWORD`, as
 service variables on `ruuvi-app` (`JETSTREAM_MAX_FILE_STORE` on `nats`), in
 the dashboard or with `balena env set <name> <value> --fleet <fleet> --service
