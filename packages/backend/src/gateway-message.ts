@@ -19,11 +19,13 @@ export type ParseFailure =
   | "bad-json"
   | "no-data"
   | "not-ruuvi"
+  | "unsupported-format"
   | "no-temperature";
 
 export type ParseResult =
   | { ok: true; reading: ExtendedSensorReading; dataFormat: RuuviDataFormat }
-  | { ok: false; reason: ParseFailure };
+  // `detail`, for the log: the start of the advertisement, or the format.
+  | { ok: false; reason: ParseFailure; detail?: string };
 
 // The gateway's own online/offline messages: `<prefix>/gw_status`.
 const GATEWAY_STATUS_TOPIC = "gw_status";
@@ -113,9 +115,20 @@ export function parseGatewayMessage(
   }
 
   const ruuviHex = extractRuuviFromBle(data);
-  const decoded = ruuviHex ? decodeRuuvi(ruuviHex) : null;
+  if (!ruuviHex) {
+    return {
+      ok: false,
+      reason: "not-ruuvi",
+      detail: `data ${data.slice(0, 64)}`,
+    };
+  }
+  const decoded = decodeRuuvi(ruuviHex);
   if (!decoded) {
-    return { ok: false, reason: "not-ruuvi" };
+    return {
+      ok: false,
+      reason: "unsupported-format",
+      detail: `format 0x${ruuviHex.slice(0, 2)}, ${ruuviHex.length / 2} bytes`,
+    };
   }
   if (decoded.temperature === null) {
     return { ok: false, reason: "no-temperature" };
