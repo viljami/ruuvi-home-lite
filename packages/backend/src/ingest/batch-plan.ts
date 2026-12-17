@@ -50,7 +50,9 @@ export function planBatch(
       plan.decided.push({
         message: index,
         decision: parsed.reason === "gateway-status" ? "ack" : "term",
-        reason: parsed.reason,
+        reason: parsed.detail
+          ? `${parsed.reason} (${parsed.detail})`
+          : parsed.reason,
       });
       return;
     }

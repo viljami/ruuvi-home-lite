@@ -68,11 +68,28 @@ describe("parseGatewayMessage", () => {
     ["bad-topic", "other/topic", gatewayPayload(1)],
     ["bad-json", MQTT_TOPIC, Buffer.from("{nope")],
     ["no-data", MQTT_TOPIC, Buffer.from("{}")],
-    ["not-ruuvi", MQTT_TOPIC, gatewayPayload(1, "0201061AFF4C000215")],
   ])("rejects %s", (reason, topic, payload) => {
     expect(parseGatewayMessage(topic, payload, 0)).toEqual({
       ok: false,
       reason,
+    });
+  });
+
+  it("says what a non-Ruuvi advertisement starts with", () => {
+    const apple = "0201061AFF4C000215";
+    expect(
+      parseGatewayMessage(MQTT_TOPIC, gatewayPayload(1, apple), 0),
+    ).toEqual({ ok: false, reason: "not-ruuvi", detail: `data ${apple}` });
+  });
+
+  it("names a Ruuvi data format it does not know", () => {
+    const packet = "0201060BFF9904C5ABCDEF01234567";
+    expect(
+      parseGatewayMessage(MQTT_TOPIC, gatewayPayload(1, packet), 0),
+    ).toEqual({
+      ok: false,
+      reason: "unsupported-format",
+      detail: "format 0xC5, 8 bytes",
     });
   });
 });
