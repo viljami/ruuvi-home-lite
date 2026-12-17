@@ -108,9 +108,14 @@ run("pipeline against real NATS and Edgewit", () => {
 
   beforeAll(async () => {
     // Readings may be at most an hour older than their arrival, so the
-    // previous hour must still be within reach.
-    if (nowSeconds() % HOUR > HOUR - 120) {
-      await sleep(((HOUR - (nowSeconds() % HOUR)) + 2) * 1000);
+    // previous hour must still be within reach. And the "recent" readings
+    // (up to 30 s before now) must be in the current hour, or the rollup
+    // job rolls them up and they count as late.
+    const intoHour = nowSeconds() % HOUR;
+    if (intoHour > HOUR - 120) {
+      await sleep((HOUR - intoHour + 62) * 1000);
+    } else if (intoHour < 60) {
+      await sleep((62 - intoHour) * 1000);
     }
     now = nowSeconds();
     previousHour = Math.floor(now / HOUR) * HOUR - 60;
