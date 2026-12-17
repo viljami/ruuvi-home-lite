@@ -33,6 +33,7 @@ import {
   ROLLUP_RANGES,
   parseExplain,
   rollupJobBody,
+  rollsUpAllFields,
   type RollupState,
 } from "../rollup/rollup-job.js";
 
@@ -110,12 +111,16 @@ export class EdgewitStore implements ReadingStore {
     return `/_plugins/_rollup/jobs/${this.options.hourlyIndex}`;
   }
 
-  // The rollup job's progress; a missing job has no watermark.
-  async rollupState(): Promise<RollupState & { exists: boolean }> {
+  // The rollup job's progress; a missing job has no watermark. `current`
+  // says the job rolls up every field the views ask for.
+  async rollupState(): Promise<
+    RollupState & { exists: boolean; current: boolean }
+  > {
     const job = await this.client.send("GET", this.jobPath);
     if (job.status === 404) {
       return {
         exists: false,
+        current: false,
         watermark: null,
         status: null,
         failureReason: null,
@@ -124,6 +129,7 @@ export class EdgewitStore implements ReadingStore {
     const explain = await this.client.expect("GET", `${this.jobPath}/_explain`);
     return {
       exists: true,
+      current: rollsUpAllFields(job.body),
       ...parseExplain(explain.body, this.options.hourlyIndex),
     };
   }
@@ -236,9 +242,9 @@ export class EdgewitStore implements ReadingStore {
     from: number,
   ): Promise<AggregatedDataRow[]> {
     const { readingsIndex, hourlyIndex } = this.options;
-    const watermark = ROLLUP_RANGES.has(range)
-      ? (await this.rollupState()).watermark
-      : null;
+    const rollups = ROLLUP_RANGES.has(range) ? await this.rollupState() : null;
+    // Rollups made before the Air values cannot answer the query.
+    const watermark = rollups?.current ? rollups.watermark : null;
     if (watermark === null || watermark <= from) {
       return parseAggregated(
         (await this.search(readingsIndex, aggregatedQuery(range, from))).body,

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ROLLUP_DELAY_SECONDS,
   parseExplain,
+  rollsUpAllFields,
   rollupJobBody,
 } from "../src/rollup/rollup-job.js";
 
@@ -22,12 +23,29 @@ describe("rollupJobBody", () => {
     expect(rollup.metrics.map((m: any) => m.source_field)).toEqual([
       "temperature",
       "humidity",
+      "pm1",
+      "pm25",
+      "pm4",
+      "pm10",
+      "co2",
+      "vocIndex",
+      "noxIndex",
+      "luminosity",
     ]);
     expect(rollup.metrics[0].metrics).toEqual([
       { min: {} },
       { max: {} },
       { avg: {} },
     ]);
+    expect(rollup.metrics[6].metrics).toEqual([{ avg: {} }]);
+  });
+
+  it("tells a job with the Ruuvi Air values from an older one", () => {
+    expect(rollsUpAllFields(rollupJobBody("r", "h", 0))).toBe(true);
+    const older: any = rollupJobBody("r", "h", 0);
+    older.rollup.metrics = older.rollup.metrics.slice(0, 2);
+    expect(rollsUpAllFields(older)).toBe(false);
+    expect(rollsUpAllFields(undefined)).toBe(false);
   });
 
   it("is due a few seconds after it is created", () => {
@@ -63,7 +81,9 @@ describe("parseExplain", () => {
 
   it("has no watermark before the first run or for a missing job", () => {
     const empty = { watermark: null, status: null, failureReason: null };
-    expect(parseExplain({ h: { metadata_id: null, rollup_metadata: null } }, "h")).toEqual(empty);
+    expect(
+      parseExplain({ h: { metadata_id: null, rollup_metadata: null } }, "h"),
+    ).toEqual(empty);
     expect(parseExplain({ h: null }, "h")).toEqual(empty);
   });
 });

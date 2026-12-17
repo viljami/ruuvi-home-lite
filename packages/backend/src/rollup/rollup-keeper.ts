@@ -10,6 +10,8 @@ import type { EdgewitStore } from "../edgewit/edgewit-store.js";
 //   ingest has caught up, the job and its index are deleted and created
 //   again, which rolls up everything; meanwhile the views read the readings.
 // - A failed run disables the job; it is started again.
+// - A job from an earlier version that lacks a field the views ask for
+//   (the Ruuvi Air values) is rebuilt.
 // - The summaries expire like the readings: the retention is set on the
 //   job's target once Edgewit has created it. A target from Edgewit before
 //   2.0.0 has no timestamp field and refuses it, so the rollups are rebuilt.
@@ -93,6 +95,8 @@ export class RollupKeeper {
     if (!state.exists) {
       console.log("Creating the hourly rollup job");
       await this.store.createRollupJob();
+    } else if (!state.current) {
+      return this.rebuild("the job lacks the Ruuvi Air values");
     } else if (state.status === "failed") {
       console.warn(`Rollup job failed (${state.failureReason}); restarting it`);
       await this.store.restartRollupJob();

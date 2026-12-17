@@ -1,4 +1,8 @@
-import { AIR_QUALITY_NUMBERS, type TimeRange } from "@ruuvi-home/shared";
+import {
+  AIR_QUALITY_NUMBERS,
+  type AirAverages,
+  type TimeRange,
+} from "@ruuvi-home/shared";
 import {
   BUCKET_SECONDS,
   type AggregatedDataRow,
@@ -43,7 +47,8 @@ export function timestampRange(
 
 // Buckets of `range`'s width from `from` (epoch seconds) up to `to`, or to
 // the newest reading. The same body works on the readings index and on the
-// rollup index, which Edgewit answers from the hourly summaries.
+// rollup index, which Edgewit answers from the hourly summaries. Each bucket
+// also averages the Ruuvi Air values (`air_<field>`).
 export function aggregatedQuery(
   range: TimeRange,
   from: number,
@@ -66,6 +71,9 @@ export function aggregatedQuery(
               avgHumidity: stat("avg", "humidity"),
               minHumidity: stat("min", "humidity"),
               maxHumidity: stat("max", "humidity"),
+              ...Object.fromEntries(
+                AIR_QUALITY_NUMBERS.map((f) => [`air_${f}`, stat("avg", f)]),
+              ),
             },
           },
         },
@@ -90,6 +98,7 @@ export function parseAggregated(body: any): AggregatedDataRow[] {
         avgHumidity: roundOrNull(bucket.avgHumidity?.value),
         minHumidity: roundOrNull(bucket.minHumidity?.value),
         maxHumidity: roundOrNull(bucket.maxHumidity?.value),
+        ...airAverages(bucket),
         dataPoints: bucket.doc_count,
       });
     }
@@ -98,6 +107,19 @@ export function parseAggregated(body: any): AggregatedDataRow[] {
     (a, b) =>
       a.timestamp - b.timestamp || a.sensorMac.localeCompare(b.sensorMac),
   );
+}
+
+// The bucket's Air averages, only when it has any: a RuuviTag's bucket
+// keeps its shape.
+function airAverages(bucket: any): { air?: AirAverages } {
+  const air: AirAverages = {};
+  for (const field of AIR_QUALITY_NUMBERS) {
+    const value = bucket[`air_${field}`]?.value;
+    if (typeof value === "number") {
+      air[field] = round2(value);
+    }
+  }
+  return Object.keys(air).length > 0 ? { air } : {};
 }
 
 // Joins rows of the same sensor and bucket, such as a bucket that the
@@ -141,8 +163,27 @@ function combine(
     avgHumidity: weighted(a.avgHumidity, b.avgHumidity),
     minHumidity: pick(a.minHumidity, b.minHumidity, Math.min),
     maxHumidity: pick(a.maxHumidity, b.maxHumidity, Math.max),
+    ...combineAir(a.air, b.air, weighted),
     dataPoints: n,
   };
+}
+
+function combineAir(
+  a: AirAverages | undefined,
+  b: AirAverages | undefined,
+  weighted: (x: number | null, y: number | null) => number | null,
+): { air?: AirAverages } {
+  if (!a && !b) {
+    return {};
+  }
+  const air: AirAverages = {};
+  for (const field of AIR_QUALITY_NUMBERS) {
+    const value = weighted(a?.[field] ?? null, b?.[field] ?? null);
+    if (value !== null) {
+      air[field] = value;
+    }
+  }
+  return { air };
 }
 
 // The latest reading of every sensor that sent readings since `from`, in one

@@ -7,10 +7,12 @@ function fakeStore(state: {
   watermark: number | null;
   status?: string | null;
   retention?: "applied" | "missing" | "refused";
+  current?: boolean;
 }) {
   return {
     rollupState: vi.fn(async () => ({
       exists: state.exists,
+      current: state.current ?? state.exists,
       watermark: state.watermark,
       status: state.status ?? null,
       failureReason: null,
@@ -52,6 +54,19 @@ describe("RollupKeeper", () => {
     });
     await keeper(failed, () => true).check();
     expect(failed.restartRollupJob).toHaveBeenCalledOnce();
+  });
+
+  it("rebuilds a job that lacks the Ruuvi Air values, once caught up", async () => {
+    const store = fakeStore({ exists: true, watermark: 7200, current: false });
+    let caughtUp = false;
+    const rollups = keeper(store, () => caughtUp);
+    await rollups.check();
+    expect(store.deleteRollups).not.toHaveBeenCalled();
+    caughtUp = true;
+    await rollups.check();
+    expect(store.deleteRollups).toHaveBeenCalledOnce();
+    expect(store.createRollupJob).toHaveBeenCalledOnce();
+    expect(rollups.status.rebuilds).toBe(1);
   });
 
   it("rebuilds the rollups after a reading for a rolled-up hour, once caught up", async () => {
