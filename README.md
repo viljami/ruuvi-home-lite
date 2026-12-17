@@ -65,6 +65,43 @@ the installer again after changing them. Put local changes to the compose file
 in `docker-compose.override.yml` next to it, which an upgrade does not
 replace.
 
+### Install with balenaCloud
+
+An alternative for a Raspberry Pi 5 that runs
+[balenaOS](https://docs.balena.io/learn/getting-started/raspberrypi5): balena
+builds and updates the services, and you manage the device from its
+dashboard. [`balena/`](balena/) holds its own compose file, because balena
+accepts only part of Compose (no secrets, `.env` files, bind mounts or
+variables). It uses the same images from ghcr.io, pinned to a version, and
+builds NATS with [`deploy/nats/nats.conf`](deploy/nats/nats.conf) inside.
+
+On a computer with the [balena CLI](https://github.com/balena-io/balena-cli)
+22 or newer, in a clone of this repository:
+
+```bash
+balena/setup.sh                # or: balena/setup.sh <fleet name>
+```
+
+The wizard:
+
+1. logs in to balenaCloud if needed and creates the fleet (default
+   `ruuvi-home-lite`, device type Raspberry Pi 5) if it does not exist;
+2. pushes `balena/` as a release;
+3. sets random passwords and the Edgewit token as service variables, once:
+   `NATS_GATEWAY_PASS` and `NATS_BACKEND_PASS` on `nats`, `NATS_PASS` and
+   `EDGEWIT_TOKEN` on `ruuvi-app`, `EDGEWIT_AUTH_TOKEN` on `edgewit`;
+4. prints the gateway's MQTT password and the device's addresses.
+
+A Pi that already runs balenaOS in another fleet joins this one with
+`balena device move <uuid> --fleet ruuvi-home-lite`. Set the other
+[settings](#settings), such as `RETENTION_DAYS` or `ADMIN_PASSWORD`, as
+service variables on `ruuvi-app` (`JETSTREAM_MAX_FILE_STORE` on `nats`), in
+the dashboard or with `balena env set <name> <value> --fleet <fleet> --service
+<service>`. Use service variables, not fleet-wide ones: Edgewit refuses
+`EDGEWIT_*` variables it does not know. To upgrade, change the image tags in
+`balena/docker-compose.yml` and run the wizard again; it keeps the passwords.
+Logs are in the dashboard or `balena device logs <uuid>`.
+
 ## How it works
 
 ```
