@@ -10,6 +10,9 @@ import type { EdgewitStore } from "../edgewit/edgewit-store.js";
 //   ingest has caught up, the job and its index are deleted and created
 //   again, which rolls up everything; meanwhile the views read the readings.
 // - A failed run disables the job; it is started again.
+// - The summaries expire like the readings: the retention is set on the
+//   job's target once Edgewit has created it. A target from Edgewit before
+//   2.0.0 has no timestamp field and refuses it, so the rollups are rebuilt.
 
 export const ROLLUP_CHECK_INTERVAL_MS = 30_000;
 
@@ -22,6 +25,7 @@ export interface RollupStatus {
 export class RollupKeeper {
   private watermark: number | null = null;
   private rebuildPending = false;
+  private retentionSet = false;
   private timer: NodeJS.Timeout | null = null;
   private running: Promise<void> | null = null;
   private lateReadings = 0;
@@ -82,14 +86,9 @@ export class RollupKeeper {
     }
     if (this.rebuildPending) {
       this.rebuildPending = false;
-      this.rebuilds++;
-      console.log(
-        `Rebuilding the hourly rollups: ${this.lateReadings} readings arrived after their hour was rolled up`,
+      return this.rebuild(
+        `${this.lateReadings} readings arrived after their hour was rolled up`,
       );
-      await this.store.deleteRollups();
-      this.watermark = null;
-      await this.store.createRollupJob();
-      return;
     }
     if (!state.exists) {
       console.log("Creating the hourly rollup job");
@@ -97,6 +96,23 @@ export class RollupKeeper {
     } else if (state.status === "failed") {
       console.warn(`Rollup job failed (${state.failureReason}); restarting it`);
       await this.store.restartRollupJob();
+    } else if (!this.retentionSet) {
+      const result = await this.store.applyRollupRetention();
+      this.retentionSet = result === "applied";
+      if (result === "refused") {
+        return this.rebuild("the rollup index cannot take a retention");
+      }
     }
+  }
+
+  // Deletes the job and its index and creates the job again, which rolls up
+  // everything; meanwhile the views read the readings.
+  private async rebuild(reason: string): Promise<void> {
+    this.rebuilds++;
+    console.log(`Rebuilding the hourly rollups: ${reason}`);
+    await this.store.deleteRollups();
+    this.watermark = null;
+    this.retentionSet = false;
+    await this.store.createRollupJob();
   }
 }

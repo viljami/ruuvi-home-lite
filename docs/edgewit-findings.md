@@ -5,19 +5,14 @@ indexes into) does not have yet, or does slowly. Each row is a candidate
 Edgewit improvement. OpenSearch is the reference for how it should behave.
 Add a row whenever this project works around Edgewit.
 
-Edgewit version: `2.0.0-alpha.51`. Workload: 20 RuuviTags, about 15.6
+Edgewit version: `2.0.0`. Workload: 20 RuuviTags, about 15.6
 readings per second, about 490 million readings a year, kept for 3 years.
 
 ## Missing OpenSearch features
 
 | # | OpenSearch feature | What Ruuvi Home Lite does instead | Where |
 | --- | --- | --- | --- |
-| 4 | `_delete_by_query` | Readings expire only by age (row 1). There is no way to drop one sensor or a time range. | none |
-| 5 | `top_hits` aggregation or field `collapse` | The latest reading per sensor costs one `terms` aggregation plus one sorted search per sensor: 21 requests for 20 tags. | `edgewit/queries.ts` |
-| 6 | `_msearch` | The per-sensor searches in row 5 are sent one by one. | `edgewit/edgewit-store.ts` |
 | 8 | Metrics endpoint | Health comes from `_cluster/health`, `_cat/indices` and the backend's own ingest counters at `/api/health`. | `server.ts` |
-| 13 | Retention on a rollup index. Rollup targets map the timestamp as `timestamp.date_histogram`, and `index.data.retention` needs a top-level date field, so `PUT ruuvi-hourly/_settings` with a retention is refused. In OpenSearch, ISM would manage the rollup index. Filed as [edgewit#146](https://github.com/viljami/edgewit/issues/146). | The hourly rollups are kept forever: about 175,000 small documents a year for 20 tags. | `rollup/rollup-job.ts` |
-| 14 | The rollup index's `timestamp.date_histogram` is a plain `date`, without the source field's `epoch_second` format, so a `range` with epoch seconds is read as milliseconds and matches nothing. Check how OpenSearch maps it. Filed as [edgewit#146](https://github.com/viljami/edgewit/issues/146). | Every `range` sends `"format": "epoch_second"`, which works on both indices. | `edgewit/queries.ts` |
 
 ## Resolved
 
@@ -26,7 +21,12 @@ readings per second, about 490 million readings a year, kept for 3 years.
 | 1 | Index State Management: delete an index once it reaches an age; rollover | Edgewit 2.0.0-alpha.51 takes `index.data.retention` and `index.timestamp_field` from Amazon OpenSearch Serverless (#141, #144). All readings are in one index, `ruuvi-readings`, which Edgewit expires by `timestamp`. The monthly indices and the backend's daily delete job are gone. |
 | 2 | Index templates and auto-create on write | Not needed: the one readings index is created at startup, and the rollup job creates its own index. |
 | 3 | Aliases | Not needed: searches name the one index. |
+| 4 | `_delete_by_query` | Edgewit 2.0.0 has it. Readings still expire only by age; dropping one sensor or a time range is now one request, but nothing here needs it yet. |
+| 5 | `top_hits` aggregation or field `collapse` | Edgewit 2.0.0 has both (ADR 0017, #153). The latest reading of every recent sensor is one `terms` aggregation with a `top_hits` (`edgewit/queries.ts`), not one search per sensor. |
+| 6 | `_msearch` | Edgewit 2.0.0 has it. Sensors quiet since the rollups' watermark get their newest reading from one `_msearch` (`edgewit/edgewit-store.ts`). |
 | 7 | Index rollups (`_plugins/_rollup/jobs`) | Edgewit 2.0.0-alpha.51 has them (#142). A continuous job, `ruuvi-hourly`, replaces the backend's own hourly rollups and their reconcile. Like OpenSearch's, a continuous job rolls up each hour once and never again, so the backend creates it only once ingest has caught up, and rebuilds it if a reading arrives for an hour it already rolled up. |
+| 13 | Retention on a rollup index ([edgewit#146](https://github.com/viljami/edgewit/issues/146)) | Edgewit 2.0.0 gives a rollup target `index.timestamp_field: timestamp.date_histogram` (ADR 0018). The backend sets `RETENTION_DAYS` on `ruuvi-hourly` once the job has created it, so summaries expire like the readings. A target created by an earlier Edgewit refuses the setting; the backend then rebuilds the rollups once (`rollup/rollup-keeper.ts`). |
+| 14 | Epoch seconds on the rollup index (#146) | Not a bug: OpenSearch's rollup target maps the timestamp as a plain `date` too (ADR 0018). Every `range` sends `"format": "epoch_second"`, which works on both indices. |
 
 ## Performance at this scale
 

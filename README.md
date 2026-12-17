@@ -124,14 +124,17 @@ Gaps can be counted from each tag's `measurementSequence`.
 | --- | --- | --- |
 | JetStream stream `RUUVI` | 3 years (`JETSTREAM_MAX_AGE_DAYS=1095`) | NATS drops messages older than `max_age`. With `JETSTREAM_MAX_BYTES`, the oldest messages go first when the stream is full. |
 | Edgewit readings | 3 years (`RETENTION_DAYS=1095`) | Every reading is in one index, `ruuvi-readings`, with the setting `index.data.retention`. Edgewit deletes readings older than that by their `timestamp` about once an hour, dropping whole old segments. |
+| Edgewit hourly rollups | Same as the readings (`RETENTION_DAYS`) | The rollup index `ruuvi-hourly` gets the same `index.data.retention`, applied once the rollup job has created it. Edgewit expires summaries by their hour. |
 
 `index.data.retention` comes from Amazon OpenSearch Serverless time-series
 collections; open-source OpenSearch would need an Index State Management
 policy and one index per period instead. The backend applies
 `RETENTION_DAYS` to the index at every start, so a changed value takes effect
 at Edgewit's next sweep. A replay skips readings older than the window
-instead of writing what Edgewit would delete. The hourly rollups are small
-(about 175,000 documents a year for 20 tags) and are kept.
+instead of writing what Edgewit would delete. A rollup index created by an
+Edgewit older than 2.0.0 cannot take a retention, so the backend rebuilds
+the rollups once after the upgrade; the long views read the readings
+meanwhile.
 
 ## Dashboard views
 

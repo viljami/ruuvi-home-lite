@@ -7,9 +7,11 @@ import {
   newestReadingQuery,
   parseLastDay,
   parseNewestReading,
-  parseRecentSensors,
+  parseLatestReadings,
+  parseNewestReadings,
+  newestReadingsBody,
   parseSensorKeys,
-  recentSensorsQuery,
+  latestReadingsQuery,
   rolledUpSensorsQuery,
 } from "../src/edgewit/queries.js";
 import type { AggregatedDataRow } from "../src/sensor-store.js";
@@ -160,28 +162,70 @@ describe("parseNewestReading", () => {
 });
 
 describe("latest reading per sensor", () => {
-  it("lists recent sensors with their newest time, then searches from it", () => {
-    expect((recentSensorsQuery(1000) as any).query).toEqual(range(1000));
+  it("takes each recent sensor's newest reading in one request", () => {
+    const query: any = latestReadingsQuery(1000);
+    expect(query.query).toEqual(range(1000));
+    expect(query.aggs.sensors.aggs.latest).toEqual({
+      top_hits: { size: 1, sort: [{ timestamp: "desc" }] },
+    });
+    const hit = (sensorMac: string, timestamp: number) => ({
+      key: sensorMac,
+      latest: {
+        hits: {
+          hits: [{ _source: { sensorMac, temperature: 20, timestamp } }],
+        },
+      },
+    });
     expect(
-      parseRecentSensors({
-        aggregations: {
-          sensors: {
-            buckets: [
-              { key: "bb", latest: { value: 1797379200000 } },
-              { key: "aa", latest: { value: 1797382800000 } },
-            ],
+      parseLatestReadings(
+        {
+          aggregations: {
+            sensors: { buckets: [hit("bb", 90), hit("aa", 100)] },
           },
         },
-      }),
+        130,
+      ).map((r) => [r.sensorMac, r.secondsAgo]),
     ).toEqual([
-      { sensorMac: "bb", since: 1797379200 },
-      { sensorMac: "aa", since: 1797382800 },
+      ["bb", 40],
+      ["aa", 30],
     ]);
-    const query: any = newestReadingQuery("aa", 1797382800);
-    expect(query.query.bool.filter).toEqual([
-      { term: { sensorMac: "aa" } },
-      range(1797382800),
+  });
+
+  it("asks for quiet sensors' newest readings in one _msearch", () => {
+    const lines = newestReadingsBody("readings", [
+      { sensorMac: "cc", since: 500 },
+      { sensorMac: "dd", since: 600 },
+    ])
+      .trimEnd()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    expect(lines).toEqual([
+      { index: "readings" },
+      newestReadingQuery("cc", 500),
+      { index: "readings" },
+      newestReadingQuery("dd", 600),
     ]);
+    expect(lines[1].query.bool.filter).toEqual([
+      { term: { sensorMac: "cc" } },
+      range(500),
+    ]);
+    const response = (sensorMac: string) => ({
+      hits: {
+        hits: [{ _source: { sensorMac, temperature: 20, timestamp: 600 } }],
+      },
+    });
+    expect(
+      parseNewestReadings(
+        {
+          responses: [
+            response("cc"),
+            { error: { type: "index_not_found_exception" }, status: 404 },
+            response("dd"),
+          ],
+        },
+        700,
+      ).map((r) => r.sensorMac),
+    ).toEqual(["cc", "dd"]);
   });
 
   it("finds quiet sensors' newest day in the rollups", () => {

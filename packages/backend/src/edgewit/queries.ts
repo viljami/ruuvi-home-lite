@@ -10,6 +10,9 @@ import {
 
 const MAX_SENSORS = 1000;
 
+// One document per search: the newest by `timestamp`.
+const newestFirst = { size: 1, sort: [{ timestamp: "desc" }] };
+
 const round2 = (value: number): number => Math.round(value * 100) / 100;
 const roundOrNull = (value: unknown): number | null =>
   typeof value === "number" ? round2(value) : null;
@@ -113,7 +116,10 @@ export function mergeRows(rows: AggregatedDataRow[]): AggregatedDataRow[] {
   );
 }
 
-function combine(a: AggregatedDataRow, b: AggregatedDataRow): AggregatedDataRow {
+function combine(
+  a: AggregatedDataRow,
+  b: AggregatedDataRow,
+): AggregatedDataRow {
   const n = a.dataPoints + b.dataPoints;
   const weighted = (x: number | null, y: number | null): number | null => {
     if (x === null || y === null) {
@@ -139,29 +145,29 @@ function combine(a: AggregatedDataRow, b: AggregatedDataRow): AggregatedDataRow 
   };
 }
 
-// "Latest reading per sensor", step 1: the sensors that sent readings since
-// `from`, with the newest timestamp of each. Edgewit has no `top_hits`, so
-// step 2 asks for each sensor's newest document from that time on.
-export function recentSensorsQuery(from: number): Record<string, unknown> {
+// The latest reading of every sensor that sent readings since `from`, in one
+// request: a `terms` bucket per sensor with its newest document (`top_hits`).
+export function latestReadingsQuery(from: number): Record<string, unknown> {
   return {
     size: 0,
     query: timestampRange(from),
     aggs: {
       sensors: {
         terms: { field: "sensorMac", size: MAX_SENSORS },
-        aggs: { latest: { max: { field: "timestamp" } } },
+        aggs: { latest: { top_hits: newestFirst } },
       },
     },
   };
 }
 
-export function parseRecentSensors(
+export function parseLatestReadings(
   body: any,
-): { sensorMac: string; since: number }[] {
-  return (body?.aggregations?.sensors?.buckets ?? []).map((bucket: any) => ({
-    sensorMac: String(bucket.key),
-    since: Math.floor(Number(bucket.latest?.value ?? 0) / 1000),
-  }));
+  nowSeconds: number,
+): LatestSensorReading[] {
+  return (body?.aggregations?.sensors?.buckets ?? []).flatMap((bucket: any) => {
+    const reading = parseNewestReading(bucket.latest, nowSeconds);
+    return reading ? [reading] : [];
+  });
 }
 
 // The sensors in the rollup index, before `to`.
@@ -196,7 +202,9 @@ export function lastDayQuery(
       sensors: {
         terms: { field: "sensorMac", size: MAX_SENSORS },
         aggs: {
-          days: { date_histogram: { field: "timestamp", fixed_interval: "1d" } },
+          days: {
+            date_histogram: { field: "timestamp", fixed_interval: "1d" },
+          },
         },
       },
     },
@@ -225,8 +233,7 @@ export function newestReadingQuery(
   sinceSeconds: number,
 ): Record<string, unknown> {
   return {
-    size: 1,
-    sort: [{ timestamp: "desc" }],
+    ...newestFirst,
     query: {
       bool: {
         filter: [{ term: { sensorMac } }, timestampRange(sinceSeconds)],
@@ -258,4 +265,32 @@ export function parseNewestReading(
     accelerationZ: numberOrNull(source.accelerationZ),
     secondsAgo: nowSeconds - source.timestamp,
   };
+}
+
+// One `_msearch` body (NDJSON) asking for each sensor's newest reading in
+// `index` since the given time.
+export function newestReadingsBody(
+  index: string,
+  sensors: { sensorMac: string; since: number }[],
+): string {
+  return (
+    sensors
+      .flatMap(({ sensorMac, since }) => [
+        JSON.stringify({ index }),
+        JSON.stringify(newestReadingQuery(sensorMac, since)),
+      ])
+      .join("\n") + "\n"
+  );
+}
+
+// `_msearch` answers one response per search, in order; a failed one (such
+// as a missing index) has no hits and is left out.
+export function parseNewestReadings(
+  body: any,
+  nowSeconds: number,
+): LatestSensorReading[] {
+  return (body?.responses ?? []).flatMap((response: any) => {
+    const reading = parseNewestReading(response, nowSeconds);
+    return reading ? [reading] : [];
+  });
 }
