@@ -43,7 +43,8 @@ JETSTREAM_MAX_AGE_DAYS=1095
 # has HTTPS certificates (README, "HTTPS"), or any free port.
 WEB_PORT=80
 
-# Optional: password for renaming sensors in the web UI.
+# Password for renaming sensors in the web UI (the gear button). The
+# installer asks for it once; an empty value turns the admin login off.
 # ADMIN_PASSWORD=
 ENV
   echo "Created .env (the gateway's MQTT password is NATS_GATEWAY_PASS)"

@@ -31,6 +31,7 @@ fail() {
 echo "--- First install"
 install
 before="$(fingerprint)"
+grep -qE '^ADMIN_PASSWORD=[0-9a-f]{16}$' "$DIR/.env" || fail "no random admin password in .env"
 
 echo "--- A gateway message over MQTT is stored"
 password="$(sed -n 's/^NATS_GATEWAY_PASS=//p' "$DIR/.env")"
