@@ -254,16 +254,27 @@ if [ -z "$(var ruuvi-app ADMIN_PASSWORD)" ]; then
   ADMIN_PASS="$(admin_password)"
   set_missing ruuvi-app ADMIN_PASSWORD "$ADMIN_PASS"
 fi
+WEB_HTTPS="$(var ruuvi-app WEB_HTTPS)"
+if [ -z "$WEB_HTTPS" ]; then
+  WEB_HTTPS=false
+  confirm "Serve the dashboard over HTTPS with a self-signed certificate?" && WEB_HTTPS=true
+  set_missing ruuvi-app WEB_HTTPS "$WEB_HTTPS"
+fi
 set_pair nats NATS_BACKEND_PASS ruuvi-app NATS_PASS
 set_pair edgewit EDGEWIT_AUTH_TOKEN ruuvi-app EDGEWIT_TOKEN
 if [ "$CHANGED" -eq 0 ]; then
   say "All variables were already set; none changed"
 fi
 
+if [ "$WEB_HTTPS" = true ]; then
+  DASHBOARD="https://<device address> (self-signed: the browser warns once)"
+else
+  DASHBOARD="http://<device address> (or :3000)"
+fi
 cat <<TEXT
 
 Done. Once the device has downloaded the release:
-  Dashboard:  http://<device address> (or :3000; https:// on 443 with certificates)
+  Dashboard:  $DASHBOARD
   Gateway:    MQTT to <device address>, port 1883, user "gateway",
               data format Raw (not Decoded: the app decodes the raw data),
               sending interval 0

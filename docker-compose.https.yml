@@ -1,0 +1,7 @@
+# Added by install.sh when WEB_HTTPS=true (COMPOSE_FILE in .env): the
+# dashboard serves https on WEB_PORT (443) and sends plain http on port 80
+# there. Both reach the app's one port; it tells them apart.
+services:
+  ruuvi-app:
+    ports:
+      - "80:3000"

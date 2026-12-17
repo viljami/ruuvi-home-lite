@@ -17,7 +17,7 @@ RUN npm run build
 
 FROM node:22-alpine AS production
 
-RUN apk add --no-cache dumb-init curl && \
+RUN apk add --no-cache dumb-init curl openssl && \
     addgroup -g 1001 -S nodejs && \
     adduser -S ruuvi -u 1001 -G nodejs
 

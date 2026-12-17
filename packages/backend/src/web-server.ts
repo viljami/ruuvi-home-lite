@@ -1,5 +1,4 @@
 import WebSocket, { WebSocketServer } from "ws";
-import { createServer as createHttpsServer } from "https";
 import { createServer as createHttpServer } from "http";
 import { readFileSync, existsSync } from "fs";
 import { join } from "path";
@@ -28,6 +27,8 @@ import type {
   ErrorMessage,
 } from "@ruuvi-home/shared";
 import { pickAirQuality } from "./air-quality.js";
+import { httpsOrRedirect } from "./web/https-or-redirect.js";
+import { ensureSelfSigned } from "./web/self-signed.js";
 
 // The built dashboard. The Docker image sets PUBLIC_DIR=/app/public; in the
 // monorepo it is packages/frontend/dist, next to this package's dist/.
@@ -64,6 +65,8 @@ export class WebServer extends EventEmitter {
   private sensorService: SensorService;
   private wss!: WebSocketServer;
   private httpServer: any;
+  // What listens on PORT: the HTTP server, or the HTTPS-or-redirect one.
+  private listener: { close(): void } | null = null;
   private clientStates: Map<WebSocket, ClientState> = new Map();
 
   private healthCheck: HealthCheck | null = null;
@@ -76,38 +79,40 @@ export class WebServer extends EventEmitter {
     this.setupWebSocket();
   }
 
+  // HTTPS when the certificates are there (made on first start when
+  // WEB_HTTPS=true); plain HTTP on the same port is then redirected to it.
+  // Without them, or with WEB_HTTPS=false, plain HTTP.
   private setupHttpServer(): void {
     const webCertPath = join(PUBLIC_DIR, "../certs/web-server.crt");
     const webKeyPath = join(PUBLIC_DIR, "../certs/web-server.key");
+    if (process.env.WEB_HTTPS === "true") {
+      try {
+        if (ensureSelfSigned(webCertPath, webKeyPath)) {
+          console.log("Made a self-signed certificate for HTTPS");
+        }
+      } catch (error) {
+        console.error("Could not make a certificate:", String(error));
+      }
+    }
 
-    // Try to use HTTPS with separate web certificates
-    if (existsSync(webCertPath) && existsSync(webKeyPath)) {
-      const options = {
-        key: readFileSync(webKeyPath),
-        cert: readFileSync(webCertPath),
-      };
-
-      this.httpServer = createHttpsServer(
-        options,
+    const https = process.env.WEB_HTTPS !== "false";
+    if (https && existsSync(webCertPath) && existsSync(webKeyPath)) {
+      const { server, https } = httpsOrRedirect(
+        { key: readFileSync(webKeyPath), cert: readFileSync(webCertPath) },
         this.handleHttpRequest.bind(this),
       );
-      this.httpServer.listen(PORT, "0.0.0.0", () => {
-        console.log(`Server running on https://0.0.0.0:${PORT}`);
+      this.httpServer = https;
+      this.listener = server;
+      server.listen(Number(PORT), "0.0.0.0", () => {
         console.log(
-          `Access from local network: https://${process.env.SERVER_IP || "localhost"}:${PORT}`,
+          `Serving HTTPS on port ${PORT}; plain HTTP is redirected to it`,
         );
       });
     } else {
-      // Fallback to HTTP if certificates don't exist
-      console.log(
-        "⚠️  Web server certificates not found, falling back to HTTP",
-      );
       this.httpServer = createHttpServer(this.handleHttpRequest.bind(this));
-      this.httpServer.listen(PORT, "0.0.0.0", () => {
-        console.log(`Server running on http://0.0.0.0:${PORT}`);
-        console.log(
-          `Access from local network: http://${process.env.SERVER_IP || "localhost"}:${PORT}`,
-        );
+      this.listener = this.httpServer;
+      this.httpServer.listen(Number(PORT), "0.0.0.0", () => {
+        console.log(`Serving HTTP on port ${PORT}`);
       });
     }
   }
@@ -626,6 +631,6 @@ export class WebServer extends EventEmitter {
   close(): void {
     this.clientStates.clear();
     this.wss.close();
-    this.httpServer.close();
+    this.listener?.close();
   }
 }

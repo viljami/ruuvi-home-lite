@@ -14,7 +14,7 @@ set -euo pipefail
 REPO="viljami/ruuvi-home-lite"
 APP_IMAGE="ghcr.io/viljami/ruuvi-home-lite"
 # The files an install needs, as paths in the repository.
-FILES="docker-compose.yml deploy/nats/nats.conf scripts/setup.sh install.sh"
+FILES="docker-compose.yml docker-compose.https.yml deploy/nats/nats.conf scripts/setup.sh install.sh"
 HEALTH_TRIES=60 # 5 s apart
 MIN_DISK_GB=240 # what a "256 GB" SSD shows after partitioning
 
@@ -225,11 +225,42 @@ admin_password() {
   set_env ADMIN_PASSWORD "$pass"
 }
 
+# HTTPS for the dashboard: asked once (no without a terminal or with --yes)
+# and kept in .env as WEB_HTTPS. With it the app makes a self-signed
+# certificate on first start, serves https on port 443 and sends http on
+# port 80 there.
+web_https() {
+  local answer=""
+  if ! grep -q '^WEB_HTTPS=' "$DIR/.env"; then
+    if [ "$ASSUME_YES" != 1 ] && { : </dev/tty; } 2>/dev/null; then
+      printf 'Serve the dashboard over HTTPS with a self-signed certificate? [y/N] ' >/dev/tty
+      read -r answer </dev/tty
+    fi
+    case "$answer" in
+    y | Y | yes | YES) set_env WEB_HTTPS true ;;
+    *) set_env WEB_HTTPS false ;;
+    esac
+  fi
+  if ! grep -q '^WEB_HTTPS=true$' "$DIR/.env"; then
+    # Switched off after it was on: back to plain http on port 80.
+    if grep -q '^COMPOSE_FILE=.*https' "$DIR/.env"; then
+      sed -i '/^COMPOSE_FILE=/d' "$DIR/.env"
+      set_env WEB_PORT 80
+    fi
+    return 0
+  fi
+  set_env WEB_PORT 443
+  set_env COMPOSE_FILE docker-compose.yml:docker-compose.https.yml
+  grep -q '^WEB_HOSTNAME=' "$DIR/.env" ||
+    set_env WEB_HOSTNAME "$(hostname),$(hostname).local,$(host_address)"
+}
+
 configure() {
   # Creates .env and secrets/edgewit_token with random passwords, only when
   # they do not exist yet.
   sh "$DIR/scripts/setup.sh" >/dev/null
   admin_password
+  web_https
   set_env COMPOSE_PROJECT_NAME ruuvi-home-lite
   set_env RUUVI_IMAGE "${IMAGE:-$APP_IMAGE:$TAG}"
 }
@@ -292,16 +323,20 @@ host_address() {
 }
 
 summary() {
-  local address password admin
+  local address password admin https_note
   address="$(host_address)"
   password="$(sed -n 's/^NATS_GATEWAY_PASS=//p' "$DIR/.env")"
   admin="$(sed -n 's/^ADMIN_PASSWORD=//p' "$DIR/.env" | tail -n 1)"
   admin="${admin:-off (set ADMIN_PASSWORD in $DIR/.env)}"
+  https_note=""
+  grep -q '^WEB_HTTPS=true$' "$DIR/.env" &&
+    https_note="
+              The certificate is self-signed: your browser warns once."
   cat <<SUMMARY
 
 Ruuvi Home Lite $VERSION is running.
 
-  Dashboard   $(dashboard_url "$address")
+  Dashboard   $(dashboard_url "$address")$https_note
   Admin       $admin (the gear button; for renaming sensors)
 
 Ruuvi Gateway settings (gateway web UI, Cloud options, MQTT):

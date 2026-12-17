@@ -82,7 +82,7 @@ Ruuvi Gateway --MQTT--> NATS (port 1883)
 ## Good to know
 
 - **Local network only.** Never expose the dashboard or the MQTT port to the internet. See [SECURITY.md](https://github.com/viljami/ruuvi-home-lite/blob/main/SECURITY.md).
-- **HTTPS** is served on port 443 once `web-server.crt` and `web-server.key` are in the app's `web_certs` volume.
+- **HTTPS** is one question in the installer and the balena wizard: the app then makes a self-signed certificate, serves `https://<host>` and sends plain HTTP there.
 - **Disk:** about 70 GB a year for 20 RuuviTags (stream and index together), so plan on 256 GB for 3 years.
 - Settings, retention, disk use, the balena details and development are in the [README](https://github.com/viljami/ruuvi-home-lite#readme).
 

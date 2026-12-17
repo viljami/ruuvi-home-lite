@@ -55,11 +55,12 @@ services:
       EDGEWIT_TOKEN_FILE: /run/secrets/edgewit_token
     secrets: [edgewit_token]
     ports:
-      # The dashboard on the host: WEB_PORT in .env (new installs: 80; use
-      # 443 with HTTPS certificates). Inside the container it is always 3000.
+      # The dashboard on the host: WEB_PORT in .env (new installs: 80; 443
+      # with WEB_HTTPS=true, and docker-compose.https.yml adds 80 for the
+      # redirect). Inside the container it is always 3000.
       - "${WEB_PORT:-3000}:3000"
     volumes:
-      - web_certs:/app/certs # optional web-server.crt/.key for HTTPS
+      - web_certs:/app/certs # web-server.crt/.key for HTTPS
     depends_on: [nats, edgewit]
     networks: [ruuvi]
 
