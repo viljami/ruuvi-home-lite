@@ -1,6 +1,6 @@
 # Ruuvi Home Lite CI.
 #
-#   test         type check, unit tests, build, shellcheck
+#   test         type check, unit tests, build, shellcheck, balena/ files
 #   integration  the ingest pipeline against a real NATS and Edgewit
 #   image        per-arch native image build (arm64 is the Raspberry Pi 5
 #                case), then install.sh end to end with that image
@@ -50,7 +50,11 @@ jobs:
       - run: npm run type-check
       - run: npm test
       - name: Shellcheck
-        run: shellcheck install.sh scripts/*.sh
+        run: shellcheck install.sh scripts/*.sh balena/*.sh
+      - name: Balena files
+        run: |
+          scripts/check-balena.sh
+          docker compose -f balena/docker-compose.yml config -q
 
   integration:
     runs-on: ubuntu-latest
