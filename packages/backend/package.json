@@ -1,6 +1,6 @@
 {
   "name": "@ruuvi-home/backend",
-  "version": "2.1.1",
+  "version": "3.0.0",
   "description": "Backend service for Ruuvi sensor data collection and API",
   "type": "module",
   "main": "dist/server.js",
