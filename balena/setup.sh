@@ -6,8 +6,7 @@
 #
 # It logs in if needed, lets you pick one of your fleets or create one
 # (or uses the fleet named), offers to move a device into it, pushes this
-# folder as a release, and sets the passwords and the Edgewit token as
-# service variables. Running it again on the same fleet is an update: it
+# folder as a release, and sets the passwords as service variables. Running it again on the same fleet is an update: it
 # pushes a new release and only adds variables that are missing, never
 # changing one that is set.
 set -euo pipefail
@@ -168,20 +167,46 @@ set_var() {
   env "$name=$value" balena env set "$name" --fleet "$FLEET" --service "$service" --quiet
 }
 
-# The fleet's service variables, as "service<TAB>name<TAB>value" lines.
+# The fleet's service variables, as "service<TAB>name<TAB>value<TAB>id" lines.
 VARS=""
 load_vars() {
   local service
   VARS=""
   for service in nats edgewit ruuvi-app; do
     VARS+="$(NO_COLOR=1 balena env list --fleet "$FLEET" --service "$service" --json 2>/dev/null |
-      records name value | awk -v s="$service" '{ print s "\t" $0 }')"$'\n'
+      records name value id | awk -v s="$service" '{ print s "\t" $0 }')"$'\n'
   done
 }
 
 # The value of variable $2 of service $1, or nothing.
 var() {
   awk -F'\t' -v s="$1" -v n="$2" '$1 == s && $2 == n { print $3; exit }' <<<"$VARS"
+}
+
+# Deletes variable $2 of service $1, if it is set.
+remove_var() {
+  local id
+  id="$(awk -F'\t' -v s="$1" -v n="$2" '$1 == s && $2 == n { print $4; exit }' <<<"$VARS")"
+  [ -n "$id" ] || return 0
+  say "Removing $2 from $1"
+  balena env rm "$id" --service --yes
+  CHANGED=1
+}
+
+# Edgewit 3 has users and roles in place of Edgewit 2's token, and stops at
+# startup while EDGEWIT_AUTH_TOKEN is set. The token becomes the password of
+# the user admin, which Edgewit 3 creates on its first start.
+migrate_edgewit_token() {
+  local token
+  token="$(var edgewit EDGEWIT_AUTH_TOKEN)"
+  token="${token:-$(var ruuvi-app EDGEWIT_TOKEN)}"
+  [ -n "$token" ] || return 0
+  say "Edgewit 3: the Edgewit token becomes the admin password"
+  set_missing edgewit OPENSEARCH_INITIAL_ADMIN_PASSWORD "$token"
+  set_missing ruuvi-app EDGEWIT_PASSWORD "$token"
+  remove_var edgewit EDGEWIT_AUTH_TOKEN
+  remove_var ruuvi-app EDGEWIT_TOKEN
+  load_vars
 }
 
 # Sets variable $2 of service $1 to $3 unless it is set: never overwrites.
@@ -224,8 +249,10 @@ choose_device
 
 # An earlier run left the passwords in the fleet: this run is an update.
 # An update pushes the new code and sets no variable that already exists,
-# so passwords, the token and anything you changed stay; the readings live
-# in the device's volumes, which a new release keeps.
+# so passwords and anything you changed stay (only Edgewit 2's token is
+# replaced, see migrate_edgewit_token); the readings live in NATS's volume,
+# which a new release keeps, and Edgewit is rebuilt from them when its
+# volume is new.
 load_vars
 if [ -n "$(var nats NATS_GATEWAY_PASS)" ]; then
   say "Update: $FLEET already runs Ruuvi Home Lite"
@@ -261,7 +288,8 @@ if [ -z "$WEB_HTTPS" ]; then
   set_missing ruuvi-app WEB_HTTPS "$WEB_HTTPS"
 fi
 set_pair nats NATS_BACKEND_PASS ruuvi-app NATS_PASS
-set_pair edgewit EDGEWIT_AUTH_TOKEN ruuvi-app EDGEWIT_TOKEN
+migrate_edgewit_token
+set_pair edgewit OPENSEARCH_INITIAL_ADMIN_PASSWORD ruuvi-app EDGEWIT_PASSWORD
 if [ "$CHANGED" -eq 0 ]; then
   say "All variables were already set; none changed"
 fi

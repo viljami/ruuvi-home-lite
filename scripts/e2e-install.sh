@@ -48,7 +48,7 @@ done
 
 echo "--- A second run changes no password"
 install
-[ "$(fingerprint)" = "$before" ] || fail "a second run changed .env or the Edgewit token"
+[ "$(fingerprint)" = "$before" ] || fail "a second run changed .env or the Edgewit password"
 [ "$(stat -c %a "$DIR/secrets")" = 700 ] || fail "secrets/ is not 700"
 [ "$(stat -c %a "$DIR/.env")" = 600 ] || fail ".env is not 600"
 

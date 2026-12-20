@@ -13,7 +13,15 @@ describe("loadPipelineConfig", () => {
     expect(config.nats.maxAgeDays).toBe(1095);
     expect(config.nats.subjects).toEqual(["ruuvi.>"]);
     expect(config.nats.namesBucket).toBe("ruuvi_sensor_names");
-    expect(config.edgewit.token).toBeNull();
+    expect(config.edgewit.username).toBe("admin");
+    expect(config.edgewit.password).toBeNull();
+  });
+
+  it.each([
+    [{ EDGEWIT_PASSWORD: "pw", EDGEWIT_TOKEN: "old" }, "pw"],
+    [{ EDGEWIT_TOKEN: "old" }, "old"], // installs from before Edgewit 3
+  ])("reads the Edgewit password from %o", (env, expected) => {
+    expect(loadPipelineConfig(env).edgewit.password).toBe(expected);
   });
 
   it("reads secrets from *_FILE first", () => {
@@ -23,7 +31,7 @@ describe("loadPipelineConfig", () => {
       EDGEWIT_TOKEN: "env-token",
       EDGEWIT_TOKEN_FILE: join(dir, "token"),
     });
-    expect(config.edgewit.token).toBe("file-token");
+    expect(config.edgewit.password).toBe("file-token");
   });
 
   it.each([

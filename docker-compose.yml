@@ -9,9 +9,14 @@
 # SSD) and linux/amd64; nothing is built on the target. To build the app from
 # source instead: `make up-local` (adds docker-compose.build.yml).
 #
-# NATS and Edgewit are pinned. Edgewit stays on 2.13.0, the last 2.x, until
-# the move to 3.x (security on by default, the token removed). Set
-# EDGEWIT_IMAGE to try another version.
+# NATS and Edgewit are pinned; a version bump is a pull request that CI
+# tests. Set EDGEWIT_IMAGE to try another Edgewit.
+#
+# Edgewit 3 has users and roles, as OpenSearch: its first start creates the
+# user `admin` with the password in secrets/edgewit_token, and the app signs
+# in as admin. Edgewit 3 keeps its data in the volume edgewit3_data; a new
+# volume starts empty and the app fills it by replaying the stream. The
+# volume edgewit_data of Edgewit 2 is no longer used (see the README).
 
 services:
   nats:
@@ -28,16 +33,23 @@ services:
     networks: [ruuvi]
 
   edgewit:
-    image: ${EDGEWIT_IMAGE:-ghcr.io/viljami/edgewit:2.13.0}
+    image: ${EDGEWIT_IMAGE:-ghcr.io/viljami/edgewit:3.11.1}
     container_name: ruuvi-edgewit
     restart: unless-stopped
+    # Edgewit reads the initial admin password only from the environment, so
+    # the image's entrypoint is wrapped to set it from the secret. It is read
+    # only while Edgewit has no user yet.
+    entrypoint:
+      - /bin/bash
+      - -c
+      - OPENSEARCH_INITIAL_ADMIN_PASSWORD="$$(cat /run/secrets/edgewit_token)" exec docker-entrypoint.sh "$$@"
+      - edgewit-entrypoint
+    command: [edgewit]
     environment:
       EDGEWIT_DATA_DIR: /data
-      EDGEWIT_AUTH__ENABLED: "true"
-      EDGEWIT_AUTH__TOKEN_FILE: /run/secrets/edgewit_token
     secrets: [edgewit_token]
     volumes:
-      - edgewit_data:/data
+      - edgewit3_data:/data
     # No published port: only the app talks to Edgewit. For debugging, add
     # ports: ["127.0.0.1:9200:9200"].
     networks: [ruuvi]
@@ -53,7 +65,8 @@ services:
       NATS_USER: backend
       NATS_PASS: ${NATS_BACKEND_PASS}
       EDGEWIT_URL: http://edgewit:9200
-      EDGEWIT_TOKEN_FILE: /run/secrets/edgewit_token
+      EDGEWIT_USERNAME: admin
+      EDGEWIT_PASSWORD_FILE: /run/secrets/edgewit_token
     secrets: [edgewit_token]
     ports:
       # The dashboard on the host: WEB_PORT in .env (new installs: 80; 443
@@ -74,5 +87,5 @@ networks:
 
 volumes:
   nats_data:
-  edgewit_data:
+  edgewit3_data:
   web_certs:

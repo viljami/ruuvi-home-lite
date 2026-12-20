@@ -12,7 +12,7 @@ import {
 
 // A readings index from a version before Ruuvi Air support gets the new
 // fields, and then stores an Air reading. Needs EDGEWIT_URL and
-// EDGEWIT_TOKEN.
+// EDGEWIT_PASSWORD.
 
 const env = process.env;
 const run = env.EDGEWIT_URL ? describe : describe.skip;

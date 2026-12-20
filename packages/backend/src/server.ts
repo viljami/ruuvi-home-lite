@@ -10,7 +10,7 @@ import { connectNats } from "./nats-connection.js";
 import { openSensorNames } from "./sensor-names.js";
 import { BucketPublisher } from "./bucket-publisher.js";
 import { RollupKeeper } from "./rollup/rollup-keeper.js";
-import { prepareReindex } from "./reindex.js";
+import { prepareReindex, rebuildReason } from "./reindex.js";
 
 // Ruuvi Gateway --MQTT--> NATS (JetStream stream) --> ingester --> Edgewit
 // (every reading, expired by retention, and an hourly rollup job) -->
@@ -48,7 +48,10 @@ class RuuviServer {
       config.edgewit,
     );
     console.log(`Using Edgewit at ${config.edgewit.url}`);
-    await this.retryUntilReady("Edgewit", () => store.ensureIndices());
+    let emptyEdgewit = false;
+    await this.retryUntilReady("Edgewit", async () => {
+      emptyEdgewit = await store.ensureIndices();
+    });
 
     let connection: NatsConnection | null = null;
     await this.retryUntilReady("NATS", async () => {
@@ -56,12 +59,9 @@ class RuuviServer {
     });
     this.connection = connection!;
 
-    // Monthly indices of an earlier version: rebuild from the stream.
-    const legacy = await store.legacyIndices();
-    if (legacy.length > 0) {
-      console.log(
-        `Found monthly indices of an earlier version (${legacy.join(", ")}); rebuilding Edgewit from the stream`,
-      );
+    const reason = rebuildReason(emptyEdgewit, await store.legacyIndices());
+    if (reason) {
+      console.log(`${reason}; rebuilding Edgewit from the stream`);
       await prepareReindex(this.connection, config.nats, store);
       await store.ensureIndices();
     }

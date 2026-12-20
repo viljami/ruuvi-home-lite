@@ -99,18 +99,22 @@ The wizard:
 4. pushes `balena/` as a release;
 5. sets the service variables that are missing, and only those:
    `NATS_GATEWAY_PASS` and `NATS_BACKEND_PASS` on `nats`, `NATS_PASS` and
-   `EDGEWIT_TOKEN` on `ruuvi-app`, `EDGEWIT_AUTH_TOKEN` on `edgewit`. On a
-   fresh install it asks for the gateway's MQTT password (type the one your
-   gateway already has, or press Enter for a random one) and makes a random
-   backend password and Edgewit token. It also asks for the dashboard's
+   `EDGEWIT_PASSWORD` on `ruuvi-app`, `OPENSEARCH_INITIAL_ADMIN_PASSWORD` on
+   `edgewit` (Edgewit's user `admin`). On a fresh install it asks for the
+   gateway's MQTT password (type the one your gateway already has, or press
+   Enter for a random one) and makes a random backend password and Edgewit
+   admin password. A fleet set up for Edgewit 2 has `EDGEWIT_AUTH_TOKEN` and
+   `EDGEWIT_TOKEN` instead: the wizard copies the token into the two new
+   variables and deletes the old ones, which Edgewit 3 refuses. It also asks for the dashboard's
    admin password, for renaming sensors (Enter for a random one), and sets
    it as `ADMIN_PASSWORD` on `ruuvi-app` when that is missing;
 6. prints the gateway's MQTT user and password and the device's addresses.
 
 To update a running device to the latest code, pull this repository and run
 the wizard again on the same fleet. An update never changes a variable that
-is set, so your passwords, token and settings stay, and the readings stay in
-the device's volumes.
+is set, so your passwords and settings stay, and the readings stay in the
+device's volumes. See [Upgrading from Edgewit 2](#upgrading-from-edgewit-2)
+for the one release that changes more.
 
 To change the gateway password later, set `NATS_GATEWAY_PASS` on `nats` in
 the dashboard or with `balena env set NATS_GATEWAY_PASS <password> --fleet
@@ -271,8 +275,31 @@ once it has caught up, it creates the rollup job, which rolls up everything.
 Sensor names are kept. Progress shows in `GET /api/health` as
 `ingest.consumerPending` and `rollups.watermark`.
 
-An app that finds the monthly indices of earlier versions
-(`ruuvi-readings-YYYY.MM`) does the same by itself at startup.
+An app that finds an empty Edgewit (no `ruuvi-readings` index: a new data
+volume), or the monthly indices of earlier versions
+(`ruuvi-readings-YYYY.MM`), does the same by itself at startup.
+
+## Upgrading from Edgewit 2
+
+Edgewit 3 has users and roles, as OpenSearch, in place of Edgewit 2's token,
+and refuses to start with the token settings. The release that moves to
+Edgewit 3 changes three things:
+
+- **Credentials.** Edgewit's first start creates the user `admin`, with the
+  old token as its password, and the app signs in as `admin`. With
+  install.sh the token stays in `secrets/edgewit_token`; on balena the
+  wizard moves it to the new variables (see above).
+- **A new data volume.** Edgewit 3 keeps its data in `edgewit3_data`, not
+  `edgewit_data`. It starts empty, and the app rebuilds it from the stream
+  (above): the dashboard shows the newest readings at once and the history
+  fills in as the replay catches up. Nothing is lost, because the stream
+  holds every reading for `JETSTREAM_MAX_AGE_DAYS`.
+- **Rolling back** is the previous release: its Edgewit 2 finds its old
+  volume again.
+
+To upgrade, run `sudo bash /opt/ruuvi-home-lite/install.sh` (or `make up` in
+a clone), or the balena wizard. install.sh keeps Edgewit 2's volume and says
+how to delete it once the history is back.
 
 ## Disk use
 
@@ -310,8 +337,8 @@ Image versions are pinned in `docker-compose.yml`; `EDGEWIT_IMAGE` and
 | `WEB_HTTPS` | asked by the installer or wizard | `true`: HTTPS with a self-signed certificate, and HTTP sends you to it |
 | `WEB_HOSTNAME` | the host's name and address | Extra comma-separated names or addresses for the certificate |
 
-The Edgewit token is in `secrets/edgewit_token`. Edgewit has no published
-port: only the app talks to it.
+Edgewit's admin password is in `secrets/edgewit_token`. Edgewit has no
+published port: only the app talks to it.
 
 **HTTPS.** The installer asks once whether to serve the dashboard over
 HTTPS. On yes it sets `WEB_HTTPS=true`, `WEB_PORT=443` and
