@@ -42,3 +42,22 @@ export async function prepareReindex(
     deletedConsumer,
   };
 }
+
+// Why Edgewit must be rebuilt from the stream when the app starts, or null.
+// An Edgewit without the readings index is empty (a first start, or a new
+// data volume such as the move to Edgewit 3.x): the ingest consumer may
+// already have acknowledged the whole stream, so it is deleted and replays
+// from the first message. On a first start there is no consumer yet and the
+// rebuild costs nothing.
+export function rebuildReason(
+  emptyEdgewit: boolean,
+  legacyIndices: string[],
+): string | null {
+  if (legacyIndices.length > 0) {
+    return `Found monthly indices of an earlier version (${legacyIndices.join(", ")})`;
+  }
+  if (emptyEdgewit) {
+    return "Edgewit has no readings index";
+  }
+  return null;
+}

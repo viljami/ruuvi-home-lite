@@ -361,6 +361,22 @@ $DIR/docker-compose.override.yml, which an upgrade does not replace.
 SUMMARY
 }
 
+# Edgewit 2's data volume. Edgewit 3 uses a new one, which the app fills
+# from the stream; the old one is kept so that going back stays possible.
+OLD_EDGEWIT_VOLUME=ruuvi-home-lite_edgewit_data
+
+old_edgewit_note() {
+  docker volume inspect "$OLD_EDGEWIT_VOLUME" >/dev/null 2>&1 || return 0
+  cat <<NOTE
+Edgewit 3 is rebuilding its data from the stream (--status shows the
+progress). Edgewit 2's data is still in the volume $OLD_EDGEWIT_VOLUME;
+once the dashboard shows your history, free the space with:
+
+  sudo docker volume rm $OLD_EDGEWIT_VOLUME
+
+NOTE
+}
+
 require_install() {
   [ -f "$DIR/docker-compose.yml" ] || die "No install in $DIR."
 }
@@ -376,6 +392,7 @@ do_install() {
   start
   wait_healthy
   summary
+  old_edgewit_note
 }
 
 do_status() {
@@ -399,6 +416,7 @@ do_uninstall() {
   if [ "$PURGE" = 1 ]; then
     confirm "Delete ALL readings, sensor names, passwords and $DIR? This cannot be undone." || exit 0
     compose down --volumes --remove-orphans
+    docker volume rm "$OLD_EDGEWIT_VOLUME" >/dev/null 2>&1 || true
     rm -rf "$DIR"
     say "Removed Ruuvi Home Lite and all of its data."
   else

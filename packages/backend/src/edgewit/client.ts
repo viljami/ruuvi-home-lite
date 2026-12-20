@@ -1,11 +1,11 @@
 // Minimal HTTP client for Edgewit's OpenSearch-compatible API.
-// The auth token is sent as HTTP Basic (user + token as password), which
-// Edgewit accepts like OpenSearch's security plugin. It is never logged.
+// Signs in as an Edgewit user with HTTP Basic, as with OpenSearch's security
+// plugin. The password is never logged.
 
 export interface EdgewitConnection {
   url: string;
   username: string;
-  token: string | null;
+  password: string | null;
 }
 
 export interface EdgewitResponse {
@@ -35,9 +35,9 @@ export class EdgewitClient {
     private readonly fetchImpl: FetchLike = fetch,
   ) {
     this.baseUrl = connection.url.replace(/\/+$/, "");
-    this.authHeader = connection.token
+    this.authHeader = connection.password
       ? "Basic " +
-        Buffer.from(`${connection.username}:${connection.token}`).toString(
+        Buffer.from(`${connection.username}:${connection.password}`).toString(
           "base64",
         )
       : null;

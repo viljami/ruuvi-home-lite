@@ -19,8 +19,10 @@ If you discover a security vulnerability in Ruuvi Home Lite, please report it re
   `ruuvi.>` over MQTT. The backend signs in as `backend` and may only use the
   JetStream API and the `ruuvi_sensor_names` bucket
   (`deploy/nats/nats.conf`).
-- **Edgewit token**: Edgewit requires a token on every request. The backend
-  reads it from `secrets/edgewit_token`. Edgewit publishes no port.
+- **Edgewit users and roles**: Edgewit 3 requires a user on every request.
+  Its first start creates the user `admin` with the password in
+  `secrets/edgewit_token`, and the backend signs in as `admin`. Edgewit
+  publishes no port.
 - **Admin password**: renaming sensors in the dashboard needs `ADMIN_PASSWORD`,
   which the installer and the balena wizard ask for (or make at random). A
   login lasts 24 hours. The password crosses the LAN in clear text unless the
@@ -29,17 +31,19 @@ If you discover a security vulnerability in Ruuvi Home Lite, please report it re
 ### Password Security
 
 - **Random secrets**: the installer (`scripts/setup.sh`, also run by
-  `make setup`) generates passwords and the Edgewit token of 48 random hex
+  `make setup`) generates passwords and the Edgewit admin password of 48 random hex
   characters after a letter, from the system's random source.
 - **Secure storage**: `.env` is 600 and `secrets/` is 700, and both are
-  git-ignored. The token file inside is 644 because Edgewit and the app read
+  git-ignored. The password file inside is 644 because Edgewit and the app read
   it as their own non-root users; the directory keeps other host users out.
 - **No hardcoded credentials**: secrets come from the environment or from
   `*_FILE` paths at runtime. Test values are obviously fake (`test-token`,
   `changeme`).
 - **Rotation**: put a new value in `.env` (a letter, then letters and
-  digits), or delete `secrets/edgewit_token` to have a new token made, then
-  run the installer again (or `make up`) to restart with it. After changing
+  digits), then run the installer again (or `make up`) to restart with it.
+  Edgewit reads its admin password only on its first start: change it with
+  Edgewit's `PUT /_plugins/_security/api/account`, then write the new one to
+  `secrets/edgewit_token` and restart. After changing
   `NATS_GATEWAY_PASS`, type the new password into the gateway. On balena,
   change the service variables instead; the services restart by
   themselves.
@@ -98,7 +102,7 @@ If you discover a security vulnerability in Ruuvi Home Lite, please report it re
 
 Never commit the following files to version control:
 - `.env`: NATS passwords and settings
-- `secrets/`: the Edgewit token
+- `secrets/`: the Edgewit admin password
 - `*.key`: private keys for TLS certificates
 
 CI runs [gitleaks](https://github.com/gitleaks/gitleaks) over the whole git

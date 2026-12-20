@@ -4,8 +4,8 @@
 # names or variable substitution). Deploy with balena/setup.sh, or
 # `balena push <fleet>` from this folder.
 #
-# Passwords and the Edgewit token are balena service variables, set by
-# setup.sh; they override the defaults below. Edgewit refuses unknown
+# Passwords are balena service variables, set by setup.sh; they override the
+# defaults below. Edgewit refuses unknown
 # EDGEWIT_* variables, so nothing here is a fleet-wide variable.
 #
 # Images come from ghcr.io, except NATS, which balena builds from nats/ with
@@ -25,27 +25,30 @@ services:
       - nats_data:/data
 
   edgewit:
-    image: ghcr.io/viljami/edgewit:2.0.0
+    image: ghcr.io/viljami/edgewit:3.11.1
     restart: always
     environment:
-      # Variable: EDGEWIT_AUTH_TOKEN
+      # Variable: OPENSEARCH_INITIAL_ADMIN_PASSWORD, which creates the user
+      # admin on the first start (Edgewit 3 users and roles)
       EDGEWIT_DATA_DIR: /data
-      EDGEWIT_AUTH__ENABLED: "true"
     # No published port: only the app talks to Edgewit.
     volumes:
-      - edgewit_data:/data
+      # Edgewit 3's own volume: it starts empty and the app fills it from
+      # the stream. Edgewit 2 used edgewit_data.
+      - edgewit3_data:/data
 
   ruuvi-app:
     image: ghcr.io/viljami/ruuvi-home-lite:main
     restart: always
     environment:
-      # Variables: NATS_PASS (the backend's NATS password), EDGEWIT_TOKEN,
-      # optional ADMIN_PASSWORD, RETENTION_DAYS and the other settings in
-      # the README (defaults in the app)
+      # Variables: NATS_PASS (the backend's NATS password), EDGEWIT_PASSWORD
+      # (Edgewit's admin password), optional ADMIN_PASSWORD, RETENTION_DAYS
+      # and the other settings in the README (defaults in the app)
       NODE_ENV: production
       NATS_URL: nats://nats:4222
       NATS_USER: backend
       EDGEWIT_URL: http://edgewit:9200
+      EDGEWIT_USERNAME: admin
     ports:
       # The dashboard: http://<device> on 80 and :3000; with WEB_HTTPS=true
       # https://<device> on 443, and http on 80 sends you there. Balena
@@ -59,5 +62,5 @@ services:
 
 volumes:
   nats_data:
-  edgewit_data:
+  edgewit3_data:
   web_certs:

@@ -7,7 +7,7 @@ import { EdgewitClient } from "../src/edgewit/client.js";
 import { EdgewitStore } from "../src/edgewit/edgewit-store.js";
 import { NatsIngester } from "../src/ingest/nats-ingester.js";
 import { connectNats } from "../src/nats-connection.js";
-import { prepareReindex } from "../src/reindex.js";
+import { prepareReindex, rebuildReason } from "../src/reindex.js";
 import { openSensorNames } from "../src/sensor-names.js";
 import { RollupKeeper } from "../src/rollup/rollup-keeper.js";
 import { HOUR } from "../src/rollup/rollup-job.js";
@@ -17,8 +17,8 @@ import { gatewayPayload } from "../tests/fixtures/gateway.js";
 // index with retention, an Edgewit rollup job) -> store queries, sensor names
 // in NATS KV, and a rebuild of Edgewit by replaying the stream.
 // Needs: NATS_URL, NATS_USER/NATS_PASS (backend user), MQTT_URL,
-// MQTT_USER/MQTT_PASS (gateway user), EDGEWIT_URL, EDGEWIT_TOKEN, and an
-// Edgewit with index rollups (2.0.0-alpha.51 or later).
+// MQTT_USER/MQTT_PASS (gateway user), EDGEWIT_URL and EDGEWIT_PASSWORD (of
+// the user admin, or EDGEWIT_USERNAME), and an Edgewit 3.
 
 const env = process.env;
 const run = env.MQTT_URL && env.EDGEWIT_URL ? describe : describe.skip;
@@ -280,5 +280,20 @@ run("pipeline against real NATS and Edgewit", () => {
       [TAG_A, now - 10],
       [TAG_B, now - 5],
     ]);
+  });
+
+  it("replays the stream into an empty Edgewit, as on a new data volume", async () => {
+    await ingester.stop();
+    // A new volume: no indices, but the consumer has acknowledged every reading.
+    await store.deleteAllIndices();
+    expect(await store.ensureIndices()).toBe(true);
+    expect(await store.ensureIndices()).toBe(false);
+    expect(rebuildReason(true, await store.legacyIndices())).not.toBeNull();
+
+    const result = await prepareReindex(connection, config.nats, store);
+    expect(result.deletedConsumer).toBe(true);
+    await store.ensureIndices();
+    await startIngester();
+    await waitForCount(14);
   });
 });

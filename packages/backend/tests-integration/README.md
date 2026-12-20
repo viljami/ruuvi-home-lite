@@ -14,13 +14,12 @@ sed 's#store_dir: /data#store_dir: /tmp/nats-data#' deploy/nats/nats.conf > /tmp
 JETSTREAM_MAX_FILE_STORE=1G NATS_GATEWAY_PASS=gw-test NATS_BACKEND_PASS=backend-test \
   nats-server -c /tmp/nats.conf &
 
-# Edgewit with auth
-echo -n test-token > /tmp/edgewit-token
-EDGEWIT_DATA_DIR=/tmp/edgewit EDGEWIT_AUTH__ENABLED=true \
-  EDGEWIT_AUTH__TOKEN_FILE=/tmp/edgewit-token edgewit &
+# Edgewit 3 with users and roles: the first start creates the user admin
+export EDGEWIT_PASSWORD="k$(openssl rand -hex 24)"
+EDGEWIT_DATA_DIR=/tmp/edgewit OPENSEARCH_INITIAL_ADMIN_PASSWORD="$EDGEWIT_PASSWORD" edgewit &
 
 NATS_URL=nats://localhost:4222 NATS_USER=backend NATS_PASS=backend-test \
 MQTT_URL=mqtt://localhost:1883 MQTT_USER=gateway MQTT_PASS=gw-test \
-EDGEWIT_URL=http://localhost:9200 EDGEWIT_TOKEN=test-token \
+EDGEWIT_URL=http://localhost:9200 EDGEWIT_USERNAME=admin \
   npm run test:integration --workspace=@ruuvi-home/backend
 ```

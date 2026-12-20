@@ -12,7 +12,9 @@
 # and `latest` for a release tag v1.2.3. install.sh installs the newest
 # release, or `main` while there is none.
 #
-# A daily run tests main against the pinned images; it publishes nothing.
+# A daily run tests main against the pinned images and publishes nothing.
+# A non-blocking job also tries Edgewit's newest build (`latest`), so a
+# breaking Edgewit release shows up before a version bump.
 name: CI
 
 on:
@@ -76,6 +78,16 @@ jobs:
 
   integration:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # pinned: the Edgewit in docker-compose.yml. latest: Edgewit's
+        # newest build, which may break; it does not fail the run.
+        edgewit: [pinned, latest]
+    continue-on-error: ${{ matrix.edgewit == 'latest' }}
+    name: integration (edgewit ${{ matrix.edgewit }})
+    env:
+      EDGEWIT_IMAGE_OVERRIDE: ${{ matrix.edgewit == 'latest' && 'ghcr.io/viljami/edgewit:latest' || '' }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -84,6 +96,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build:shared
+      # A random password per run: no credential is committed.
+      - name: Make an Edgewit admin password
+        run: echo "EDGEWIT_PASSWORD=k$(openssl rand -hex 24)" >> "$GITHUB_ENV"
       - name: Start NATS and Edgewit
         run: |
           nats_image=$(sed -n 's/^ *image: \(nats:.*\)$/\1/p' docker-compose.yml)
@@ -91,13 +106,12 @@ jobs:
           docker run -d --name nats -p 4222:4222 -p 1883:1883 \
             -e JETSTREAM_MAX_FILE_STORE=1G -e NATS_GATEWAY_PASS=gw-test -e NATS_BACKEND_PASS=backend-test \
             -v "$PWD/deploy/nats/nats.conf:/etc/nats/nats.conf:ro" "$nats_image" -c /etc/nats/nats.conf
-          printf test-token > /tmp/edgewit-token
-          chmod 644 /tmp/edgewit-token
+          edgewit_image="${EDGEWIT_IMAGE_OVERRIDE:-$edgewit_image}"
+          echo "Edgewit: $edgewit_image"
           docker run -d --name edgewit -p 9200:9200 \
-            -e EDGEWIT_AUTH__ENABLED=true -e EDGEWIT_AUTH__TOKEN_FILE=/run/token \
-            -v /tmp/edgewit-token:/run/token:ro "$edgewit_image"
+            -e OPENSEARCH_INITIAL_ADMIN_PASSWORD="$EDGEWIT_PASSWORD" "$edgewit_image"
           for _ in $(seq 30); do
-            curl -s -o /dev/null http://localhost:9200/ && break
+            curl -fs -o /dev/null http://localhost:9200/_plugins/_security/health && break
             sleep 2
           done
       - name: Integration tests
@@ -109,7 +123,7 @@ jobs:
           MQTT_USER: gateway
           MQTT_PASS: gw-test
           EDGEWIT_URL: http://localhost:9200
-          EDGEWIT_TOKEN: test-token
+          EDGEWIT_USERNAME: admin
         run: npm run test:integration --workspace=@ruuvi-home/backend
       - name: Container logs
         if: failure()

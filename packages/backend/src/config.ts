@@ -9,7 +9,7 @@ export interface PipelineConfig {
   edgewit: {
     url: string;
     username: string;
-    token: string | null;
+    password: string | null;
     readingsIndex: string;
     hourlyIndex: string;
     retentionDays: number;
@@ -92,8 +92,10 @@ export function loadPipelineConfig(env: Env = process.env): PipelineConfig {
   return {
     edgewit: {
       url: env.EDGEWIT_URL ?? "http://localhost:9200",
-      username: env.EDGEWIT_USERNAME ?? "edgewit",
-      token: secret(env, "EDGEWIT_TOKEN"),
+      // Edgewit 3 users and roles. EDGEWIT_TOKEN is the name from before
+      // Edgewit 3, when the password was Edgewit's own token.
+      username: env.EDGEWIT_USERNAME || "admin",
+      password: secret(env, "EDGEWIT_PASSWORD") ?? secret(env, "EDGEWIT_TOKEN"),
       readingsIndex,
       hourlyIndex,
       retentionDays: integer(env, "RETENTION_DAYS", 1095, 1, 3650),

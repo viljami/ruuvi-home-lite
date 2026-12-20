@@ -67,7 +67,9 @@ export class EdgewitStore implements ReadingStore {
 
   // Creates the readings index if missing, else applies the configured
   // retention and adds fields newer than the index. Safe to call repeatedly.
-  async ensureIndices(): Promise<void> {
+  // True when the index was missing: an empty Edgewit (a first start, or a
+  // new data volume) that the stream must fill.
+  async ensureIndices(): Promise<boolean> {
     const { readingsIndex, retentionDays } = this.options;
     const exists = await this.client.send("HEAD", `/${readingsIndex}`);
     if (exists.status === 200) {
@@ -81,7 +83,7 @@ export class EdgewitStore implements ReadingStore {
         `/${readingsIndex}/_mapping`,
         readingsMappingUpdate(),
       );
-      return;
+      return false;
     }
     // A concurrent creator may win the race; that is fine.
     await this.client.expect(
@@ -90,6 +92,7 @@ export class EdgewitStore implements ReadingStore {
       readingsIndexBody(retentionDays),
       [400],
     );
+    return true;
   }
 
   // Writes readings; one result per reading, in order.
