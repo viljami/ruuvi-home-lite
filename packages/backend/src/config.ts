@@ -77,6 +77,21 @@ function secret(env: Env, name: string): string | null {
   return env[name] || null;
 }
 
+// How often one dashboard connection may ask for the same snapshot. A request
+// inside the interval is not dropped: the newest one waits for the interval to
+// end, so a quick range switch or a reconnect on wake still gets its data.
+export interface WebConfig {
+  historyMinIntervalMs: number;
+  latestMinIntervalMs: number;
+}
+
+export function loadWebConfig(env: Env = process.env): WebConfig {
+  return {
+    historyMinIntervalMs: integer(env, "WS_HISTORY_MIN_INTERVAL_MS", 1000, 0, 60_000),
+    latestMinIntervalMs: integer(env, "WS_LATEST_MIN_INTERVAL_MS", 500, 0, 60_000),
+  };
+}
+
 export function loadPipelineConfig(env: Env = process.env): PipelineConfig {
   const namesBucket = env.NATS_NAMES_BUCKET ?? "ruuvi_sensor_names";
   if (!/^[-\w]+$/.test(namesBucket)) {

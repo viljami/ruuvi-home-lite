@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import { mkdtempSync, writeFileSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
-import { ConfigError, loadPipelineConfig } from "../src/config.js";
+import {
+  ConfigError,
+  loadPipelineConfig,
+  loadWebConfig,
+} from "../src/config.js";
 
 describe("loadPipelineConfig", () => {
   it("defaults to 3-year retention in both stores", () => {
@@ -45,5 +49,29 @@ describe("loadPipelineConfig", () => {
     ["EDGEWIT_READINGS_INDEX", "a/b"],
   ])("rejects %s=%s", (name, value) => {
     expect(() => loadPipelineConfig({ [name]: value })).toThrow(ConfigError);
+  });
+});
+
+describe("loadWebConfig", () => {
+  it("defaults to 1 s between history and 0.5 s between latest requests", () => {
+    expect(loadWebConfig({})).toEqual({
+      historyMinIntervalMs: 1000,
+      latestMinIntervalMs: 500,
+    });
+  });
+
+  it("reads the intervals from the environment", () => {
+    expect(
+      loadWebConfig({
+        WS_HISTORY_MIN_INTERVAL_MS: "200",
+        WS_LATEST_MIN_INTERVAL_MS: "0",
+      }),
+    ).toEqual({ historyMinIntervalMs: 200, latestMinIntervalMs: 0 });
+  });
+
+  it.each(["-1", "1.5", "abc", "60001"])("rejects %s", (value) => {
+    expect(() =>
+      loadWebConfig({ WS_HISTORY_MIN_INTERVAL_MS: value }),
+    ).toThrow(ConfigError);
   });
 });

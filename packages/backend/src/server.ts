@@ -2,7 +2,11 @@ import type { ExtendedSensorReading } from "@ruuvi-home/shared";
 import type { NatsConnection } from "@nats-io/transport-node";
 import { WebServer } from "./web-server.js";
 import { SensorService } from "./sensor-service.js";
-import { loadPipelineConfig, type PipelineConfig } from "./config.js";
+import {
+  loadPipelineConfig,
+  loadWebConfig,
+  type PipelineConfig,
+} from "./config.js";
 import { EdgewitClient } from "./edgewit/client.js";
 import { EdgewitStore } from "./edgewit/edgewit-store.js";
 import { NatsIngester } from "./ingest/nats-ingester.js";
@@ -68,7 +72,11 @@ class RuuviServer {
 
     const names = await openSensorNames(this.connection, config.nats.namesBucket);
 
-    const webServer = new WebServer(store, new SensorService(names));
+    const webServer = new WebServer(
+      store,
+      new SensorService(names),
+      loadWebConfig(),
+    );
     this.webServer = webServer;
     const buckets = new BucketPublisher(store, webServer);
     buckets.start();

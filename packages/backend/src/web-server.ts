@@ -29,6 +29,8 @@ import type {
 import { pickAirQuality } from "./air-quality.js";
 import { httpsOrRedirect } from "./web/https-or-redirect.js";
 import { ensureSelfSigned } from "./web/self-signed.js";
+import { RequestThrottle } from "./web/request-throttle.js";
+import { loadWebConfig, type WebConfig } from "./config.js";
 
 // The built dashboard. The Docker image sets PUBLIC_DIR=/app/public; in the
 // monorepo it is packages/frontend/dist, next to this package's dist/.
@@ -58,6 +60,8 @@ interface ClientState {
   ws: WebSocket;
   timeRange: string;
   lastActivity: number;
+  historyThrottle: RequestThrottle;
+  latestThrottle: RequestThrottle;
 }
 
 export class WebServer extends EventEmitter {
@@ -71,7 +75,11 @@ export class WebServer extends EventEmitter {
 
   private healthCheck: HealthCheck | null = null;
 
-  constructor(database: ReadingStore, sensorService: SensorService) {
+  constructor(
+    database: ReadingStore,
+    sensorService: SensorService,
+    private readonly config: WebConfig = loadWebConfig(),
+  ) {
     super();
     this.database = database;
     this.sensorService = sensorService;
@@ -128,6 +136,8 @@ export class WebServer extends EventEmitter {
         ws: ws,
         timeRange: "day", // default
         lastActivity: Date.now(),
+        historyThrottle: new RequestThrottle(this.config.historyMinIntervalMs),
+        latestThrottle: new RequestThrottle(this.config.latestMinIntervalMs),
       });
 
       ws.on("message", (message: string) => {
@@ -162,11 +172,14 @@ export class WebServer extends EventEmitter {
             if (clientState) {
               clientState.timeRange = timeRange;
               clientState.lastActivity = Date.now();
+              clientState.historyThrottle.run(() =>
+                this.sendHistoricalData(ws, timeRange),
+              );
             }
-
-            this.sendHistoricalData(ws, timeRange);
           } else if (request.type === "getLatestReadings") {
-            this.sendLatestReadings(ws);
+            this.clientStates
+              .get(ws)
+              ?.latestThrottle.run(() => this.sendLatestReadings(ws));
           } else if (request.type === "adminAuth") {
             this.handleAdminAuth(ws, request.password);
           } else if (request.type === "getSensorNames") {
@@ -196,6 +209,9 @@ export class WebServer extends EventEmitter {
       ws.on("close", () => {
         console.log("WebSocket client disconnected");
         // Clean up client state
+        const state = this.clientStates.get(ws);
+        state?.historyThrottle.cancel();
+        state?.latestThrottle.cancel();
         this.clientStates.delete(ws);
       });
     });
@@ -357,16 +373,6 @@ export class WebServer extends EventEmitter {
     timeRange: string,
   ): Promise<void> {
     try {
-      // Rate limiting: prevent rapid requests
-      const now = Date.now();
-      const lastRequest = (ws as any).lastHistoricalRequest || 0;
-      if (now - lastRequest < 1000) {
-        // 1 second minimum between requests
-        console.warn("Rate limiting historical data request");
-        return;
-      }
-      (ws as any).lastHistoricalRequest = now;
-
       const rows = await this.database.getAggregatedHistoricalData(timeRange);
 
       const aggregatedData = rows.map(toAggregatedSensorData);
@@ -404,16 +410,6 @@ export class WebServer extends EventEmitter {
 
   private async sendLatestReadings(ws: WebSocket): Promise<void> {
     try {
-      // Rate limiting: prevent rapid requests
-      const now = Date.now();
-      const lastRequest = (ws as any).lastLatestRequest || 0;
-      if (now - lastRequest < 500) {
-        // 500ms minimum between requests
-        console.warn("Rate limiting latest readings request");
-        return;
-      }
-      (ws as any).lastLatestRequest = now;
-
       const readings = await this.database.getLatestSensorReadings();
 
       const response: LatestReadingsMessage = {
@@ -629,6 +625,10 @@ export class WebServer extends EventEmitter {
   }
 
   close(): void {
+    this.clientStates.forEach((state) => {
+      state.historyThrottle.cancel();
+      state.latestThrottle.cancel();
+    });
     this.clientStates.clear();
     this.wss.close();
     this.listener?.close();

@@ -37,6 +37,13 @@ const RETRY_DELAY_MS = 5000;
 const ACK_WAIT_MS = 60_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+// A pull gives up with "heartbeats missed" when NATS is silent for two idle
+// heartbeats (half of FETCH_WAIT_MS each), which a brief stall on a Pi can
+// cause. The consumer is fine: it is an empty or short pull, not a failure.
+export function isHeartbeatsMissed(error: unknown): boolean {
+  return String(error).includes("heartbeats missed");
+}
+
 export interface IngestStats {
   stored: number;
   duplicates: number;
@@ -136,8 +143,15 @@ export class NatsIngester extends EventEmitter {
           expires: FETCH_WAIT_MS,
         });
         const messages: JsMsg[] = [];
-        for await (const message of batch) {
-          messages.push(message);
+        try {
+          for await (const message of batch) {
+            messages.push(message);
+          }
+        } catch (error) {
+          if (!isHeartbeatsMissed(error)) {
+            throw error;
+          }
+          // Handle what arrived, then pull again with the same consumer.
         }
         if (messages.length > 0) {
           await this.handle(messages);
