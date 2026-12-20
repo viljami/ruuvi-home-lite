@@ -12,8 +12,7 @@
 # and `latest` for a release tag v1.2.3. install.sh installs the newest
 # release, or `main` while there is none.
 #
-# Compose follows Edgewit's newest build, so a daily run tests main against
-# it; that run publishes nothing.
+# A daily run tests main against the pinned images; it publishes nothing.
 name: CI
 
 on:
