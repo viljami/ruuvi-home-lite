@@ -1,4 +1,4 @@
-# Ruuvi Home Lite on balenaCloud: the same three services as the
+# Ruuvi Home Lite on balenaCloud: the same services as the
 # repository's docker-compose.yml, in the subset of Compose that balena
 # accepts (file format 2.4; no secrets, env_file, bind mounts, container
 # names or variable substitution). Deploy with balena/setup.sh, or
@@ -17,7 +17,7 @@ services:
     build: ./nats
     restart: always
     environment:
-      # Variables: NATS_GATEWAY_PASS, NATS_BACKEND_PASS
+      # Variables: NATS_GATEWAY_PASS, NATS_BACKEND_PASS, NATS_CLOUD_PASS
       JETSTREAM_MAX_FILE_STORE: 200G
     ports:
       - "1883:1883" # MQTT for the Ruuvi Gateway
@@ -60,7 +60,24 @@ services:
       - web_certs:/app/certs # web-server.crt/.key for HTTPS
     depends_on: [nats, edgewit]
 
+  # Fills gaps from the owner's Ruuvi Cloud history. Without
+  # RUUVI_CLOUD_TOKEN, which setup.sh can set, it does nothing.
+  cloud-import:
+    image: ghcr.io/viljami/ruuvi-home-lite:main
+    command: ["node", "cloud-import.js"]
+    restart: always
+    environment:
+      # Variables: NATS_PASS (NATS_CLOUD_PASS of nats), RUUVI_CLOUD_TOKEN,
+      # optional CLOUD_SENSORS, CLOUD_INTERVAL_MINUTES, RETENTION_DAYS
+      NODE_ENV: production
+      NATS_URL: nats://nats:4222
+      NATS_USER: cloud
+    volumes:
+      - cloud_state:/app/state # how far the backfill has come
+    depends_on: [nats, ruuvi-app]
+
 volumes:
   nats_data:
   edgewit3_data:
   web_certs:
+  cloud_state:

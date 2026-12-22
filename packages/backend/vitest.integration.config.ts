@@ -7,6 +7,7 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["tests-integration/**/*.test.ts"],
+    fileParallelism: false, // the files share one stream
     testTimeout: 60000,
     hookTimeout: 60000,
   },

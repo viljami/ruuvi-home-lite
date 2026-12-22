@@ -3,6 +3,8 @@
 #   Ruuvi Gateway --MQTT:1883--> nats: stream RUUVI (3 years, the source of
 #                                truth) and the sensor-name bucket
 #                 --> ruuvi-app (ingester + dashboard :WEB_PORT) --> edgewit
+#   Ruuvi Cloud --HTTPS--> cloud-import --> nats: the same stream (optional;
+#                          only with COMPOSE_PROFILES=cloud in .env)
 #
 # Install with install.sh (README), or from a clone with `make up`. All
 # images are published for linux/arm64 (Raspberry Pi 5, with the data on an
@@ -22,9 +24,15 @@ services:
   nats:
     image: nats:2.12.15-alpine
     container_name: ruuvi-nats
-    command: ["-c", "/etc/nats/nats.conf"]
+    # NATS refuses to start while a variable of its config is unset. An .env
+    # older than NATS_CLOUD_PASS gets a random one, which lets nobody in.
+    command:
+      - /bin/sh
+      - -c
+      - export NATS_CLOUD_PASS="$${NATS_CLOUD_PASS:-k$$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')}";
+        exec nats-server -c /etc/nats/nats.conf
     restart: unless-stopped
-    env_file: .env # NATS_GATEWAY_PASS, NATS_BACKEND_PASS, JETSTREAM_MAX_FILE_STORE
+    env_file: .env # NATS_GATEWAY_PASS, NATS_BACKEND_PASS, NATS_CLOUD_PASS, JETSTREAM_MAX_FILE_STORE
     ports:
       - "1883:1883" # MQTT for the Ruuvi Gateway
     volumes:
@@ -64,6 +72,9 @@ services:
       NATS_URL: nats://nats:4222
       NATS_USER: backend
       NATS_PASS: ${NATS_BACKEND_PASS}
+      # In .env for NATS; the app must not be able to write readings.
+      NATS_GATEWAY_PASS: ""
+      NATS_CLOUD_PASS: ""
       EDGEWIT_URL: http://edgewit:9200
       EDGEWIT_USERNAME: admin
       EDGEWIT_PASSWORD_FILE: /run/secrets/edgewit_token
@@ -78,9 +89,37 @@ services:
     depends_on: [nats, edgewit]
     networks: [ruuvi]
 
+  # Fills gaps in the stream from the owner's Ruuvi Cloud history. Off until
+  # `install.sh --cloud-login`. It alone holds the Ruuvi login, and its NATS
+  # user can only add cloud readings.
+  cloud-import:
+    profiles: [cloud]
+    image: ${RUUVI_IMAGE:-ghcr.io/viljami/ruuvi-home-lite:main}
+    container_name: ruuvi-cloud-import
+    command: [node, cloud-import.js]
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      NATS_URL: nats://nats:4222
+      NATS_USER: cloud
+      NATS_PASS: ${NATS_CLOUD_PASS:-}
+      RUUVI_CLOUD_TOKEN_FILE: /run/secrets/ruuvi_cloud_token
+      CLOUD_SENSORS: ${CLOUD_SENSORS:-}
+      CLOUD_INTERVAL_MINUTES: ${CLOUD_INTERVAL_MINUTES:-60}
+      RETENTION_DAYS: ${RETENTION_DAYS:-1095}
+    secrets: [ruuvi_cloud_token]
+    healthcheck:
+      disable: true # the image's check is for the dashboard
+    volumes:
+      - cloud_state:/app/state # how far the backfill has come
+    depends_on: [nats, ruuvi-app]
+    networks: [ruuvi]
+
 secrets:
   edgewit_token:
     file: ./secrets/edgewit_token
+  ruuvi_cloud_token:
+    file: ./secrets/ruuvi_cloud_token
 
 networks:
   ruuvi:
@@ -89,3 +128,4 @@ volumes:
   nats_data:
   edgewit3_data:
   web_certs:
+  cloud_state:

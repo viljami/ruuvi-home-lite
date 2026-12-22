@@ -7,3 +7,5 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+  cloud-import:
+    image: ruuvi-home-lite:local

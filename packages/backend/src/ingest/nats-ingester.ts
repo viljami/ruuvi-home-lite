@@ -70,6 +70,7 @@ export function streamConfig(
 
 export class NatsIngester extends EventEmitter {
   private running = false;
+  private lastRetryAt = -Infinity;
   private readonly formats = new PreferExtended();
   private stopped: Promise<void> = Promise.resolve();
   readonly stats: IngestStats = {
@@ -97,6 +98,15 @@ export class NatsIngester extends EventEmitter {
     this.stopped = this.loop();
     console.log(
       `Ingesting ${nats.subjects.join(",")} from stream ${nats.stream}`,
+    );
+  }
+
+  // True once every message in the stream has been handled, and none is
+  // waiting to be tried again.
+  caughtUp(): boolean {
+    return (
+      this.stats.consumerPending === 0 &&
+      Date.now() - this.lastRetryAt > 3 * RETRY_DELAY_MS
     );
   }
 
@@ -229,6 +239,7 @@ export class NatsIngester extends EventEmitter {
     if (decision === "ack") {
       message.ack();
     } else if (decision === "nak") {
+      this.lastRetryAt = Date.now();
       message.nak(RETRY_DELAY_MS);
     } else {
       this.stats.terminated++;
