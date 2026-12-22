@@ -105,6 +105,7 @@ jobs:
           edgewit_image=$(sed -n 's/^ *image: ${EDGEWIT_IMAGE:-\(.*\)}$/\1/p' docker-compose.yml)
           docker run -d --name nats -p 4222:4222 -p 1883:1883 \
             -e JETSTREAM_MAX_FILE_STORE=1G -e NATS_GATEWAY_PASS=gw-test -e NATS_BACKEND_PASS=backend-test \
+            -e NATS_CLOUD_PASS=cloud-test \
             -v "$PWD/deploy/nats/nats.conf:/etc/nats/nats.conf:ro" "$nats_image" -c /etc/nats/nats.conf
           edgewit_image="${EDGEWIT_IMAGE_OVERRIDE:-$edgewit_image}"
           echo "Edgewit: $edgewit_image"
@@ -119,6 +120,7 @@ jobs:
           NATS_URL: nats://localhost:4222
           NATS_USER: backend
           NATS_PASS: backend-test
+          NATS_CLOUD_PASS: cloud-test
           MQTT_URL: mqtt://localhost:1883
           MQTT_USER: gateway
           MQTT_PASS: gw-test

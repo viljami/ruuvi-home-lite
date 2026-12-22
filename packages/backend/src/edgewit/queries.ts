@@ -9,6 +9,13 @@ import {
   type LatestSensorReading,
 } from "../sensor-store.js";
 
+import {
+  SLOT_SECONDS,
+  slotRanges,
+  type CoverageRequest,
+  type SlotRange,
+} from "../coverage.js";
+
 // Builds Edgewit (OpenSearch) query bodies and turns responses back into the
 // rows the dashboard already understands. Pure functions, no I/O.
 
@@ -184,6 +191,47 @@ function combineAir(
     }
   }
   return { air };
+}
+
+// The 15-minute slots with readings in [from, to), for the sensors asked.
+export function coverageQuery({
+  from,
+  to,
+  sensors,
+}: CoverageRequest): Record<string, unknown> {
+  return {
+    size: 0,
+    query: {
+      bool: {
+        filter: [timestampRange(from, to), { terms: { sensorMac: sensors } }],
+      },
+    },
+    aggs: {
+      sensors: {
+        terms: { field: "sensorMac", size: MAX_SENSORS },
+        aggs: {
+          slots: {
+            date_histogram: {
+              field: "timestamp",
+              fixed_interval: `${SLOT_SECONDS}s`,
+            },
+          },
+        },
+      },
+    },
+  };
+}
+
+export function parseCoverage(body: any): Record<string, SlotRange[]> {
+  const covered: Record<string, SlotRange[]> = {};
+  for (const sensor of body?.aggregations?.sensors?.buckets ?? []) {
+    covered[String(sensor.key)] = slotRanges(
+      (sensor?.slots?.buckets ?? [])
+        .filter((slot: any) => slot.doc_count)
+        .map((slot: any) => Math.floor(Number(slot.key) / 1000)),
+    );
+  }
+  return covered;
 }
 
 // The latest reading of every sensor that sent readings since `from`, in one

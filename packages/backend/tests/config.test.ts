@@ -4,6 +4,7 @@ import { join } from "path";
 import { tmpdir } from "os";
 import {
   ConfigError,
+  loadCloudConfig,
   loadPipelineConfig,
   loadWebConfig,
 } from "../src/config.js";
@@ -73,5 +74,27 @@ describe("loadWebConfig", () => {
     expect(() =>
       loadWebConfig({ WS_HISTORY_MIN_INTERVAL_MS: value }),
     ).toThrow(ConfigError);
+  });
+});
+
+describe("loadCloudConfig", () => {
+  it("is off without a token, and imports every sensor hourly", () => {
+    expect(loadCloudConfig({})).toMatchObject({
+      token: null,
+      sensors: [],
+      intervalMinutes: 60,
+      nats: { user: "cloud" },
+    });
+  });
+
+  it("reads the sensors as MAC addresses", () => {
+    const env = { CLOUD_SENSORS: "AA:BB:CC:DD:EE:FF, aa:bb:cc:dd:ee:00" };
+    expect(loadCloudConfig(env).sensors).toEqual([
+      "aa:bb:cc:dd:ee:ff",
+      "aa:bb:cc:dd:ee:00",
+    ]);
+    expect(() => loadCloudConfig({ CLOUD_SENSORS: "sauna" })).toThrow(
+      ConfigError,
+    );
   });
 });

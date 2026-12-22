@@ -1,4 +1,5 @@
 import { readFileSync } from "fs";
+import { RUUVI_CLOUD_URL } from "./cloud/ruuvi-cloud-client.js";
 import { DEFAULT_READINGS_INDEX } from "./edgewit/readings-index.js";
 
 // Settings for the NATS JetStream + Edgewit pipeline, from environment
@@ -89,6 +90,44 @@ export function loadWebConfig(env: Env = process.env): WebConfig {
   return {
     historyMinIntervalMs: integer(env, "WS_HISTORY_MIN_INTERVAL_MS", 1000, 0, 60_000),
     latestMinIntervalMs: integer(env, "WS_LATEST_MIN_INTERVAL_MS", 500, 0, 60_000),
+  };
+}
+
+// The Ruuvi Cloud importer (cloud-import.ts), a service of its own with its
+// own NATS user.
+export interface CloudConfig {
+  token: string | null; // null: not logged in, nothing to import
+  url: string;
+  nats: { servers: string; user: string | null; pass: string | null };
+  sensors: string[]; // lowercase MAC addresses; empty for all
+  intervalMinutes: number;
+  retentionDays: number;
+  statePath: string;
+}
+
+export function loadCloudConfig(env: Env = process.env): CloudConfig {
+  const sensors = (env.CLOUD_SENSORS ?? "")
+    .split(",")
+    .map((mac) => mac.trim().toLowerCase())
+    .filter(Boolean);
+  const wrong = sensors.find((m) => !/^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/.test(m));
+  if (wrong) {
+    throw new ConfigError(
+      `CLOUD_SENSORS must hold MAC addresses such as AA:BB:CC:DD:EE:FF, not ${wrong}`,
+    );
+  }
+  return {
+    token: secret(env, "RUUVI_CLOUD_TOKEN") || null,
+    url: env.RUUVI_CLOUD_URL || RUUVI_CLOUD_URL,
+    nats: {
+      servers: env.NATS_URL ?? "nats://localhost:4222",
+      user: env.NATS_USER || "cloud",
+      pass: secret(env, "NATS_PASS"),
+    },
+    sensors,
+    intervalMinutes: integer(env, "CLOUD_INTERVAL_MINUTES", 60, 15, 1440),
+    retentionDays: integer(env, "RETENTION_DAYS", 1095, 1, 3650),
+    statePath: env.CLOUD_STATE_FILE || "/app/state/cloud-import.json",
   };
 }
 

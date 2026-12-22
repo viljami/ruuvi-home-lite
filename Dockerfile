@@ -32,7 +32,8 @@ COPY --from=builder --chown=ruuvi:nodejs /app/packages/backend/dist ./
 COPY --from=builder --chown=ruuvi:nodejs /app/packages/frontend/dist ./public
 
 # Optional HTTPS: web-server.crt and web-server.key in /app/certs
-RUN mkdir -p certs && chown ruuvi:nodejs certs
+# state: what the Ruuvi Cloud importer (node cloud-import.js) remembers
+RUN mkdir -p certs state && chown ruuvi:nodejs certs state
 
 ENV PUBLIC_DIR=/app/public
 USER ruuvi

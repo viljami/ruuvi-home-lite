@@ -8,6 +8,7 @@ import {
   type ReadingStore,
 } from "../sensor-store.js";
 import { EdgewitClient } from "./client.js";
+import type { CoverageRequest, SlotRange } from "../coverage.js";
 import { bulkBody, parseBulkResponse, type BulkItemResult } from "./bulk.js";
 import {
   DAY,
@@ -17,11 +18,13 @@ import {
 } from "./readings-index.js";
 import {
   aggregatedQuery,
+  coverageQuery,
   lastDayQuery,
   mergeRows,
   latestReadingsQuery,
   newestReadingsBody,
   parseAggregated,
+  parseCoverage,
   parseLastDay,
   parseLatestReadings,
   parseNewestReadings,
@@ -261,6 +264,16 @@ export class EdgewitStore implements ReadingStore {
       ...parseAggregated(rolledUp.body),
       ...parseAggregated(recent.body),
     ]);
+  }
+
+  // Which 15-minute slots hold readings (see coverage.ts).
+  async coveredSlots(
+    request: CoverageRequest,
+  ): Promise<Record<string, SlotRange[]>> {
+    const { readingsIndex } = this.options;
+    return parseCoverage(
+      (await this.search(readingsIndex, coverageQuery(request))).body,
+    );
   }
 
   // Every sensor within retention: those with readings since the rollups'

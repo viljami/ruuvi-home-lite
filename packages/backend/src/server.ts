@@ -10,6 +10,7 @@ import {
 import { EdgewitClient } from "./edgewit/client.js";
 import { EdgewitStore } from "./edgewit/edgewit-store.js";
 import { NatsIngester } from "./ingest/nats-ingester.js";
+import { serveCoverage } from "./coverage-service.js";
 import { connectNats } from "./nats-connection.js";
 import { openSensorNames } from "./sensor-names.js";
 import { BucketPublisher } from "./bucket-publisher.js";
@@ -84,7 +85,7 @@ class RuuviServer {
     const ingester = new NatsIngester(this.connection, config, store);
     const rollups = new RollupKeeper(
       store,
-      () => ingester.stats.consumerPending === 0,
+      () => ingester.caughtUp(),
       { marker: await openRebuildMarker(this.connection) },
     );
     // Learns how far the rollups reach before anything is stored, so late
@@ -101,6 +102,7 @@ class RuuviServer {
     });
     await this.retryUntilReady("JetStream", () => ingester.start());
     this.ingester = ingester;
+    serveCoverage(this.connection, store, () => ingester.caughtUp());
 
     webServer.setHealthCheck(async () => {
       const edgewit = await store.isHealthy();
