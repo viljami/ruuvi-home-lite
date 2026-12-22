@@ -4,7 +4,10 @@ import type { ExtendedSensorReading } from "@ruuvi-home/shared";
 // clock far from ours. Used before anything is stored or broadcast.
 
 const MAC_PATTERN = /^[a-fA-F0-9:-]{12,17}$/;
-const MAX_CLOCK_SKEW_SECONDS = 60 * 60;
+const MAX_AHEAD_SECONDS = 60 * 60;
+// A gateway reading may arrive this late and still be stored at the time it
+// was measured.
+export const MAX_AGE_SECONDS = 14 * 24 * 60 * 60;
 
 export type InvalidReason =
   | "mac"
@@ -20,7 +23,7 @@ const isNumber = (value: unknown): value is number =>
 export function findInvalidField(
   reading: ExtendedSensorReading,
   nowSeconds: number,
-  maxSkewSeconds: number = MAX_CLOCK_SKEW_SECONDS,
+  maxAgeSeconds: number = MAX_AGE_SECONDS,
 ): InvalidReason | null {
   if (
     typeof reading.sensorMac !== "string" ||
@@ -38,7 +41,8 @@ export function findInvalidField(
   if (!isNumber(reading.timestamp) || reading.timestamp <= 0) {
     return "timestamp";
   }
-  if (Math.abs(reading.timestamp - nowSeconds) > maxSkewSeconds) {
+  const age = nowSeconds - reading.timestamp;
+  if (age > maxAgeSeconds || age < -MAX_AHEAD_SECONDS) {
     return "clock-skew";
   }
   if (

@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { RollupKeeper } from "../src/rollup/rollup-keeper.js";
+import {
+  RollupKeeper,
+  type RollupKeeperOptions,
+} from "../src/rollup/rollup-keeper.js";
 import type { EdgewitStore } from "../src/edgewit/edgewit-store.js";
 
 function fakeStore(state: {
@@ -24,8 +27,13 @@ function fakeStore(state: {
   };
 }
 
-const keeper = (store: ReturnType<typeof fakeStore>, caughtUp: () => boolean) =>
-  new RollupKeeper(store as unknown as EdgewitStore, caughtUp);
+const keeper = (
+  store: ReturnType<typeof fakeStore>,
+  caughtUp: () => boolean,
+  options: RollupKeeperOptions = { quietMs: 0, rebuildIntervalMs: 0 },
+) => new RollupKeeper(store as unknown as EdgewitStore, caughtUp, options);
+
+const MINUTE = 60_000;
 
 describe("RollupKeeper", () => {
   it("creates the job only once ingest has caught up", async () => {
@@ -88,6 +96,67 @@ describe("RollupKeeper", () => {
 
     await rollups.check(); // nothing late since
     expect(store.deleteRollups).toHaveBeenCalledOnce();
+  });
+
+  it("groups late readings: rebuilds once they stop, at most every 6 hours", async () => {
+    let now = 0;
+    const store = fakeStore({ exists: true, watermark: 7200 });
+    const rollups = keeper(store, () => true, { now: () => now });
+    await rollups.check();
+    rollups.onStored(100);
+    now = 9 * MINUTE;
+    rollups.onStored(200);
+    now = 18 * MINUTE; // 9 minutes quiet
+    await rollups.check();
+    expect(store.deleteRollups).not.toHaveBeenCalled();
+    now = 19 * MINUTE;
+    await rollups.check();
+    expect(rollups.status).toMatchObject({ rebuilds: 1, rebuildPending: false });
+
+    await rollups.check(); // learns the watermark again
+    rollups.onStored(300);
+    now = 60 * MINUTE;
+    await rollups.check();
+    expect(rollups.status).toMatchObject({ rebuilds: 1, rebuildPending: true });
+    now = 380 * MINUTE;
+    await rollups.check();
+    expect(rollups.status.rebuilds).toBe(2);
+  });
+
+  it("remembers a pending rebuild across a restart", async () => {
+    let saved = false;
+    const options = {
+      quietMs: 0,
+      rebuildIntervalMs: 0,
+      marker: {
+        isSet: async () => saved,
+        set: async (pending: boolean) => {
+          saved = pending;
+        },
+      },
+    };
+    const store = fakeStore({ exists: true, watermark: 7200 });
+    const before = keeper(store, () => false, options);
+    await before.check();
+    before.onStored(100);
+    expect(saved).toBe(true);
+
+    const after = keeper(store, () => true, options);
+    await after.check();
+    expect(after.status.rebuilds).toBe(1);
+    expect(saved).toBe(false);
+  });
+
+  it("tries again when deleting the rollups fails", async () => {
+    const store = fakeStore({ exists: true, watermark: 7200 });
+    const rollups = keeper(store, () => true);
+    await rollups.check();
+    rollups.onStored(100);
+    store.deleteRollups.mockRejectedValueOnce(new Error("down"));
+    await rollups.check();
+    expect(store.createRollupJob).not.toHaveBeenCalled();
+    await rollups.check();
+    expect(store.createRollupJob).toHaveBeenCalledOnce();
   });
 
   it("sets the retention on the rollup index once it exists", async () => {

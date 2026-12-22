@@ -14,6 +14,7 @@ import { connectNats } from "./nats-connection.js";
 import { openSensorNames } from "./sensor-names.js";
 import { BucketPublisher } from "./bucket-publisher.js";
 import { RollupKeeper } from "./rollup/rollup-keeper.js";
+import { openRebuildMarker } from "./rollup/rebuild-marker.js";
 import { prepareReindex, rebuildReason } from "./reindex.js";
 
 // Ruuvi Gateway --MQTT--> NATS (JetStream stream) --> ingester --> Edgewit
@@ -84,7 +85,11 @@ class RuuviServer {
     const rollups = new RollupKeeper(
       store,
       () => ingester.stats.consumerPending === 0,
+      { marker: await openRebuildMarker(this.connection) },
     );
+    // Learns how far the rollups reach before anything is stored, so late
+    // readings in the backlog are noticed.
+    await rollups.check();
     rollups.start();
     ingester.on("stored", (reading: ExtendedSensorReading) => {
       buckets.markDirty();
