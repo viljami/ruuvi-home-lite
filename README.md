@@ -60,6 +60,7 @@ It works the same on any 64-bit Linux (arm64 or amd64). The dashboard is on
 | `sudo bash /opt/ruuvi-home-lite/install.sh` | Upgrade to the newest release. Data and passwords are kept. |
 | `sudo bash /opt/ruuvi-home-lite/install.sh --status` | Containers and `GET /api/health` |
 | `sudo bash /opt/ruuvi-home-lite/install.sh --reindex` | [Rebuild Edgewit from the stream](#rebuild-edgewit-from-the-stream) |
+| `sudo bash /opt/ruuvi-home-lite/install.sh --cloud-login` | [Fill gaps from Ruuvi Cloud](#ruuvi-cloud-history) |
 | `sudo bash /opt/ruuvi-home-lite/install.sh --uninstall` | Stop and remove the containers; data and settings stay |
 | `sudo bash /opt/ruuvi-home-lite/install.sh --uninstall --purge` | Also delete every reading, sensor name and password |
 | `cd /opt/ruuvi-home-lite && sudo docker compose logs -f` | Follow the logs |
@@ -107,7 +108,10 @@ The wizard:
    `EDGEWIT_TOKEN` instead: the wizard copies the token into the two new
    variables and deletes the old ones, which Edgewit 3 refuses. It also asks for the dashboard's
    admin password, for renaming sensors (Enter for a random one), and sets
-   it as `ADMIN_PASSWORD` on `ruuvi-app` when that is missing;
+   it as `ADMIN_PASSWORD` on `ruuvi-app` when that is missing. It sets the
+   importer's NATS password on `nats` and `cloud-import`, and offers to log in
+   to [Ruuvi Cloud](#ruuvi-cloud-history) (`RUUVI_CLOUD_TOKEN` on
+   `cloud-import`; remove that variable to log out);
 6. prints the gateway's MQTT user and password and the device's addresses.
 
 To update a running device to the latest code, pull this repository and run
@@ -142,6 +146,7 @@ Balena takes no variables in `ports`, so to use another port, edit the
 Ruuvi Gateway --MQTT--> NATS (MQTT listener, port 1883)
                          |  stream RUUVI: every message, 3 years
                          |  bucket ruuvi_sensor_names: sensor names
+Ruuvi Cloud --cloud-import--^  (optional: history, only where there are gaps)
                          v
                       backend --_bulk--> Edgewit (one index, 3-year retention,
                          |                        hourly rollup job)
@@ -166,6 +171,50 @@ Ruuvi Gateway --MQTT--> NATS (MQTT listener, port 1883)
   never creates duplicates.
 - **Sensor names** live in a NATS key-value bucket, because they are typed in
   by people and must survive a rebuild of Edgewit.
+
+## Ruuvi Cloud history
+
+If your sensors also report to [Ruuvi Cloud](https://cloud.ruuvi.com/), the
+app can fill the gaps in its own data from there: the time before it was
+installed, outages, and tags the gateway did not hear. It is off until you
+log in:
+
+```bash
+sudo bash /opt/ruuvi-home-lite/install.sh --cloud-login    # asks for your Ruuvi email and the code sent to it
+sudo bash /opt/ruuvi-home-lite/install.sh --cloud-logout   # stops it; imported readings are kept
+sudo bash /opt/ruuvi-home-lite/install.sh --cloud-remove   # stops it and deletes the imported readings
+```
+
+On balena, the wizard asks. In a clone, put the token that
+`scripts/ruuvi-login.sh` prints in `secrets/ruuvi_cloud_token`, set
+`COMPOSE_PROFILES=cloud` in `.env` and run `make up`.
+
+A separate service, `cloud-import`, does the work. For each sensor your
+account owns it looks for 15-minute slots without any reading and copies only
+those from the cloud into the `RUUVI` stream, on `ruuvi.cloud.<tag>`. From
+there they reach Edgewit like every other reading, at the time they were
+measured, and survive a rebuild. It fetches your whole history once, then
+checks the last day every hour and the last two weeks once a day.
+
+- **How much there is** depends on your Ruuvi plan. Data older than a day comes
+  at 15-minute resolution, so short spikes are missing, and Free plans keep no
+  long history. Gaps the cloud has too stay gaps.
+- **Not live.** Imported readings show up in the history views. The week,
+  month and year views can take up to 6 hours
+  ([rollups](#dashboard-views)). A tag only the cloud knows gets a card, with
+  the age of its newest reading.
+- **Permissions.** Only `cloud-import` has the Ruuvi login. Its NATS user can
+  publish cloud readings and nothing else; the app itself cannot publish
+  readings.
+- **Try it first** without storing anything, after logging in:
+  `cd /opt/ruuvi-home-lite && sudo docker compose run --rm cloud-import node cloud-import.js --dry-run`
+- **After a change of Ruuvi plan**, delete the volume
+  `ruuvi-home-lite_cloud_state` (with the service stopped) to fetch the longer
+  history.
+
+`--cloud-remove` runs `node cli/cloud-purge.js` in the app's image, which purges
+`ruuvi.cloud.*` from the stream, and then
+[rebuilds Edgewit](#rebuild-edgewit-from-the-stream). Gateway readings stay.
 
 ## Ruuvi Gateway settings
 
@@ -336,6 +385,9 @@ Image versions are pinned in `docker-compose.yml`; `EDGEWIT_IMAGE` and
 | --- | --- | --- |
 | `NATS_GATEWAY_PASS` | random | MQTT password of the gateway, user `gateway` |
 | `NATS_BACKEND_PASS` | random | NATS password of the backend, user `backend` |
+| `NATS_CLOUD_PASS` | random | NATS password of the Ruuvi Cloud importer, user `cloud` |
+| `CLOUD_SENSORS` | all | Import only these sensors: comma-separated MAC addresses |
+| `CLOUD_INTERVAL_MINUTES` | `60` | How often to look for gaps (15 to 1440) |
 | `JETSTREAM_MAX_FILE_STORE` | `200G` | Disk JetStream may use in total |
 | `JETSTREAM_MAX_BYTES` | `-1` | Cap for the `RUUVI` stream in bytes (-1 = none) |
 | `JETSTREAM_MAX_AGE_DAYS` | `1095` | Days of messages kept in the stream (0 = forever) |

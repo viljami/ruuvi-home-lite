@@ -172,7 +172,7 @@ VARS=""
 load_vars() {
   local service
   VARS=""
-  for service in nats edgewit ruuvi-app; do
+  for service in nats edgewit ruuvi-app cloud-import; do
     VARS+="$(NO_COLOR=1 balena env list --fleet "$FLEET" --service "$service" --json 2>/dev/null |
       records name value id | awk -v s="$service" '{ print s "\t" $0 }')"$'\n'
   done
@@ -288,8 +288,18 @@ if [ -z "$WEB_HTTPS" ]; then
   set_missing ruuvi-app WEB_HTTPS "$WEB_HTTPS"
 fi
 set_pair nats NATS_BACKEND_PASS ruuvi-app NATS_PASS
+set_pair nats NATS_CLOUD_PASS cloud-import NATS_PASS
 migrate_edgewit_token
 set_pair edgewit OPENSEARCH_INITIAL_ADMIN_PASSWORD ruuvi-app EDGEWIT_PASSWORD
+if [ -z "$(var cloud-import RUUVI_CLOUD_TOKEN)" ] &&
+  confirm "Fill gaps from your Ruuvi Cloud history? You need your Ruuvi account's email."; then
+  CLOUD_TOKEN="$(../scripts/ruuvi-login.sh)" || CLOUD_TOKEN=""
+  if [ -n "$CLOUD_TOKEN" ]; then
+    set_missing cloud-import RUUVI_CLOUD_TOKEN "$CLOUD_TOKEN"
+  else
+    echo "Not logged in; run the wizard again to try once more." >&2
+  fi
+fi
 if [ "$CHANGED" -eq 0 ]; then
   say "All variables were already set; none changed"
 fi

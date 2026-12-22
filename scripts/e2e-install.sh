@@ -55,6 +55,24 @@ install
 echo "--- --status"
 grep -q '"healthy":true' <<<"$(bash "$DIR/install.sh" --dir "$DIR" --status)" || fail "--status is not healthy"
 
+echo "--- The Ruuvi Cloud importer starts, and --cloud-remove leaves gateway readings"
+# Without a login: CI must not call Ruuvi Cloud.
+echo "COMPOSE_PROFILES=cloud" >>"$DIR/.env"
+(cd "$DIR" && docker compose up -d)
+for _ in $(seq 15); do
+  grep -q "Not logged in" <<<"$(docker logs ruuvi-cloud-import 2>&1)" && break
+  sleep 2
+done
+grep -q "Not logged in" <<<"$(docker logs ruuvi-cloud-import 2>&1)" || fail "the importer did not start"
+[ -z "$(docker exec ruuvi-home printenv NATS_CLOUD_PASS)" ] || fail "the app has the importer's password"
+purge="$(bash "$DIR/install.sh" --dir "$DIR" --cloud-remove --yes 2>&1)" || fail "--cloud-remove: $purge"
+grep -q "Deleted 0 imported readings" <<<"$purge" || fail "--cloud-remove: $purge"
+for _ in $(seq 60); do
+  [ "$(stored)" = 1 ] && break
+  sleep 2
+done
+[ "$(stored)" = 1 ] || fail "the gateway reading did not come back after --cloud-remove"
+
 echo "--- --uninstall --purge removes everything"
 bash "$DIR/install.sh" --dir "$DIR" --uninstall --purge --yes
 [ ! -e "$DIR" ] || fail "$DIR still exists"

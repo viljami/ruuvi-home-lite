@@ -14,7 +14,7 @@ set -euo pipefail
 REPO="viljami/ruuvi-home-lite"
 APP_IMAGE="ghcr.io/viljami/ruuvi-home-lite"
 # The files an install needs, as paths in the repository.
-FILES="docker-compose.yml docker-compose.https.yml deploy/nats/nats.conf scripts/setup.sh install.sh"
+FILES="docker-compose.yml docker-compose.https.yml deploy/nats/nats.conf scripts/setup.sh scripts/ruuvi-login.sh install.sh"
 HEALTH_TRIES=60 # 5 s apart
 MIN_DISK_GB=240 # what a "256 GB" SSD shows after partitioning
 
@@ -39,6 +39,9 @@ Install or upgrade (the default):
 Manage an install:
   --status        Show the containers and the app's health
   --reindex       Rebuild Edgewit by replaying the JetStream stream
+  --cloud-login   Log in to Ruuvi Cloud and fill gaps from its history
+  --cloud-logout  Stop that and forget the login. Imported readings are kept.
+  --cloud-remove  Log out and also delete every reading imported from it
   --uninstall     Stop and remove the containers. Data and settings are kept.
   --purge         With --uninstall: also delete all data, settings and DIR
 
@@ -78,6 +81,9 @@ parse_args() {
       --yes | -y) ASSUME_YES=1 ;;
       --status) ACTION="status" ;;
       --reindex) ACTION="reindex" ;;
+      --cloud-login) ACTION="cloud_login" ;;
+      --cloud-logout) ACTION="cloud_logout" ;;
+      --cloud-remove) ACTION="cloud_remove" ;;
       --uninstall) ACTION="uninstall" ;;
       --purge) PURGE=1 ;;
       --source) SOURCE="${2:?--source needs a directory}"; shift ;;
@@ -193,7 +199,7 @@ fetch_files() {
     fi
     mv "$target.new" "$target"
   done
-  chmod 755 "$DIR/scripts/setup.sh" "$DIR/install.sh"
+  chmod 755 "$DIR/scripts/setup.sh" "$DIR/scripts/ruuvi-login.sh" "$DIR/install.sh"
 }
 
 # Sets KEY=VALUE in DIR/.env, replacing an existing line for KEY.
@@ -354,6 +360,7 @@ Manage it:
   sudo bash $DIR/install.sh --status      containers and health
   sudo bash $DIR/install.sh               upgrade to the newest release
   sudo bash $DIR/install.sh --reindex     rebuild Edgewit from the stream
+  sudo bash $DIR/install.sh --cloud-login fill gaps from Ruuvi Cloud history
   cd $DIR && sudo docker compose logs -f  follow the logs
 
 Settings are in $DIR/.env. Local changes to the compose file belong in
@@ -400,27 +407,69 @@ do_status() {
   compose ps
   health || echo "The app does not answer on port $(web_port)."
   echo
+  if cloud_enabled; then
+    echo "Ruuvi Cloud import, the newest messages:"
+    compose logs --no-log-prefix --tail=3 cloud-import
+  fi
+}
+
+cloud_enabled() { grep -q '^COMPOSE_PROFILES=cloud$' "$DIR/.env"; }
+
+# The token goes to a file that only the importer's container gets.
+do_cloud_login() {
+  require_install
+  [ -f "$DIR/scripts/ruuvi-login.sh" ] || die "Upgrade first: sudo bash $DIR/install.sh"
+  local token
+  token="$(bash "$DIR/scripts/ruuvi-login.sh")" || exit 1
+  sh "$DIR/scripts/setup.sh" >/dev/null
+  printf '%s\n' "$token" >"$DIR/secrets/ruuvi_cloud_token"
+  set_env COMPOSE_PROFILES cloud
+  compose up -d
+  compose up -d --force-recreate --no-deps cloud-import # reads the new login
+  say "Filling gaps from Ruuvi Cloud, newest first. --status shows the progress."
+}
+
+do_cloud_logout() {
+  require_install
+  compose --profile cloud rm --stop --force cloud-import
+  : >"$DIR/secrets/ruuvi_cloud_token"
+  sed -i '/^COMPOSE_PROFILES=cloud$/d' "$DIR/.env"
+  say "Logged out of Ruuvi Cloud. The readings it filled in are kept."
 }
 
 do_reindex() {
   require_install
   confirm "Delete Edgewit's indices and replay the whole stream?" || exit 0
+  reindex
+}
+
+reindex() {
   compose stop ruuvi-app
   compose run --rm --no-deps ruuvi-app node cli/reindex.js
   compose start ruuvi-app
   say "The app is replaying the stream; --status shows the progress."
 }
 
+# Gateway readings stay; Edgewit is rebuilt without the imported ones.
+do_cloud_remove() {
+  require_install
+  confirm "Delete every reading imported from Ruuvi Cloud and rebuild Edgewit?" || exit 0
+  do_cloud_logout
+  compose run --rm --no-deps ruuvi-app node cli/cloud-purge.js
+  docker volume rm ruuvi-home-lite_cloud_state >/dev/null 2>&1 || true
+  reindex
+}
+
 do_uninstall() {
   require_install
   if [ "$PURGE" = 1 ]; then
     confirm "Delete ALL readings, sensor names, passwords and $DIR? This cannot be undone." || exit 0
-    compose down --volumes --remove-orphans
+    compose --profile cloud down --volumes --remove-orphans
     docker volume rm "$OLD_EDGEWIT_VOLUME" >/dev/null 2>&1 || true
     rm -rf "$DIR"
     say "Removed Ruuvi Home Lite and all of its data."
   else
-    compose down --remove-orphans
+    compose --profile cloud down --remove-orphans
     say "Stopped and removed the containers. Data volumes and $DIR are kept; run install.sh again to start."
   fi
 }
@@ -431,6 +480,9 @@ main() {
     install) do_install ;;
     status) do_status ;;
     reindex) do_reindex ;;
+    cloud_login) do_cloud_login ;;
+    cloud_logout) do_cloud_logout ;;
+    cloud_remove) do_cloud_remove ;;
     uninstall) do_uninstall ;;
   esac
 }
