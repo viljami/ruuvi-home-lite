@@ -45,8 +45,9 @@ export class TimeFormatter {
     }
   }
 
+  // How old a reading is, short enough for a sensor card.
   static formatAge(seconds: number): string {
-    if (seconds < 60) return "";
+    if (seconds < 60) return "now";
     seconds = Math.round(seconds);
 
     // Show only minutes until reaching 1 hour
