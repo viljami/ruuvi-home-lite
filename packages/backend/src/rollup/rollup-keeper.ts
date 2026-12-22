@@ -6,9 +6,13 @@ import type { EdgewitStore } from "../edgewit/edgewit-store.js";
 // - The job is created only once ingest has caught up with the stream, so a
 //   replay (or a first start on a long backlog) is in Edgewit before the job
 //   passes over its hours.
-// - A reading stored for an hour the job already rolled up is late. Once
-//   ingest has caught up, the job and its index are deleted and created
-//   again, which rolls up everything; meanwhile the views read the readings.
+// - A reading stored for an hour the job already rolled up is late: an
+//   outage's backlog, or history filled in from Ruuvi Cloud. The job and its
+//   index are then deleted and created again, which rolls up everything;
+//   meanwhile the views read the readings. Because that is expensive, it
+//   waits until ingest has caught up and late readings have stopped for a
+//   while, and happens at most every few hours. A marker outside Edgewit
+//   remembers it across a restart of the app.
 // - A failed run disables the job; it is started again.
 // - A job from an earlier version that lacks a field the views ask for
 //   (the Ruuvi Air values) is rebuilt.
@@ -17,16 +21,36 @@ import type { EdgewitStore } from "../edgewit/edgewit-store.js";
 //   2.0.0 has no timestamp field and refuses it, so the rollups are rebuilt.
 
 export const ROLLUP_CHECK_INTERVAL_MS = 30_000;
+const LATE_QUIET_MS = 10 * 60_000;
+const LATE_REBUILD_INTERVAL_MS = 6 * 60 * 60_000;
+
+// Remembers, outside Edgewit, that late readings still need a rebuild.
+export interface RebuildMarker {
+  isSet(): Promise<boolean>;
+  set(pending: boolean): Promise<void>;
+}
+
+export interface RollupKeeperOptions {
+  quietMs?: number; // no late reading for this long before a rebuild
+  rebuildIntervalMs?: number; // least time between rebuilds for late readings
+  marker?: RebuildMarker;
+  now?: () => number; // epoch ms, for tests
+}
 
 export interface RollupStatus {
   watermark: string | null; // ISO time: rolled up before this
   lateReadings: number;
+  rebuildPending: boolean;
   rebuilds: number;
 }
 
 export class RollupKeeper {
   private watermark: number | null = null;
   private rebuildPending = false;
+  private markerRead = false;
+  private markerSet = false;
+  private lastLateAt = -Infinity;
+  private lastLateRebuildAt = -Infinity;
   private retentionSet = false;
   private timer: NodeJS.Timeout | null = null;
   private running: Promise<void> | null = null;
@@ -37,14 +61,57 @@ export class RollupKeeper {
     private readonly store: EdgewitStore,
     // True once every message in the stream has been ingested.
     private readonly caughtUp: () => boolean,
+    private readonly options: RollupKeeperOptions = {},
   ) {}
+
+  private now(): number {
+    return (this.options.now ?? Date.now)();
+  }
 
   // Call for each stored reading.
   onStored(timestamp: number): void {
     if (this.watermark !== null && timestamp < this.watermark) {
       this.lateReadings++;
       this.rebuildPending = true;
+      this.lastLateAt = this.now();
+      this.saveMarker();
     }
+  }
+
+  // Writes the marker when it differs from `rebuildPending`. A failure only
+  // risks missing a rebuild after a restart, so it is logged.
+  private saveMarker(): void {
+    const { marker } = this.options;
+    if (!marker || this.markerSet === this.rebuildPending) {
+      return;
+    }
+    this.markerSet = this.rebuildPending;
+    marker.set(this.rebuildPending).catch((error) => {
+      this.markerSet = !this.markerSet;
+      console.warn("Could not save the rollup marker:", String(error));
+    });
+  }
+
+  private async readMarker(): Promise<void> {
+    if (this.markerRead) {
+      return;
+    }
+    if (await this.options.marker?.isSet()) {
+      this.markerSet = true;
+      this.rebuildPending = true;
+    }
+    this.markerRead = true;
+  }
+
+  private lateRebuildDue(): boolean {
+    const { quietMs = LATE_QUIET_MS } = this.options;
+    const { rebuildIntervalMs = LATE_REBUILD_INTERVAL_MS } = this.options;
+    const now = this.now();
+    return (
+      this.rebuildPending &&
+      now - this.lastLateAt >= quietMs &&
+      now - this.lastLateRebuildAt >= rebuildIntervalMs
+    );
   }
 
   get status(): RollupStatus {
@@ -54,6 +121,7 @@ export class RollupKeeper {
           ? null
           : new Date(this.watermark * 1000).toISOString(),
       lateReadings: this.lateReadings,
+      rebuildPending: this.rebuildPending,
       rebuilds: this.rebuilds,
     };
   }
@@ -83,14 +151,15 @@ export class RollupKeeper {
   private async checkOnce(): Promise<void> {
     const state = await this.store.rollupState();
     this.watermark = state.watermark;
+    await this.readMarker();
+    this.saveMarker();
     if (!this.caughtUp()) {
       return;
     }
-    if (this.rebuildPending) {
-      this.rebuildPending = false;
-      return this.rebuild(
-        `${this.lateReadings} readings arrived after their hour was rolled up`,
-      );
+    if (this.lateRebuildDue()) {
+      await this.rebuild("readings arrived after their hour was rolled up");
+      this.lastLateRebuildAt = this.now();
+      return;
     }
     if (!state.exists) {
       console.log("Creating the hourly rollup job");
@@ -114,9 +183,19 @@ export class RollupKeeper {
   private async rebuild(reason: string): Promise<void> {
     this.rebuilds++;
     console.log(`Rebuilding the hourly rollups: ${reason}`);
-    await this.store.deleteRollups();
+    // This covers every reading stored so far; one stored from here on may be
+    // late again.
+    const wasPending = this.rebuildPending;
+    this.rebuildPending = false;
+    try {
+      await this.store.deleteRollups();
+    } catch (error) {
+      this.rebuildPending ||= wasPending;
+      throw error;
+    }
     this.watermark = null;
     this.retentionSet = false;
     await this.store.createRollupJob();
+    this.saveMarker();
   }
 }

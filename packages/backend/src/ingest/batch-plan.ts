@@ -1,5 +1,5 @@
 import type { ExtendedSensorReading } from "@ruuvi-home/shared";
-import { parseGatewayMessage } from "../gateway-message.js";
+import { isCloudTopic, parseGatewayMessage } from "../gateway-message.js";
 import { findInvalidField } from "../reading-validator.js";
 import { PreferExtended } from "./prefer-extended.js";
 import type { BulkItemResult } from "../edgewit/bulk.js";
@@ -56,7 +56,13 @@ export function planBatch(
       });
       return;
     }
-    const invalid = findInvalidField(parsed.reading, message.storedAtSeconds);
+    // Readings imported from Ruuvi Cloud are as old as the history they fill;
+    // retention, below, is their only limit.
+    const invalid = findInvalidField(
+      parsed.reading,
+      message.storedAtSeconds,
+      isCloudTopic(message.subject) ? Infinity : undefined,
+    );
     if (invalid) {
       plan.decided.push({
         message: index,

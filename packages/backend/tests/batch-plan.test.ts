@@ -22,13 +22,35 @@ const message = (
 });
 
 describe("planBatch", () => {
+  const CLOUD = "ruuvi.cloud.C1:2B:3C:4D:5E:6F";
+  it.each([
+    ["a gateway reading 13 days late", 13 * 86400, NATS_SUBJECT, "write"],
+    ["a gateway reading 15 days late", 15 * 86400, NATS_SUBJECT, "term"],
+    ["a gateway reading 2 hours ahead", -7200, NATS_SUBJECT, "term"],
+    ["a cloud reading 29 days old", 29 * 86400, CLOUD, "write"],
+    ["a cloud reading past retention", 31 * 86400, CLOUD, "ack"],
+    ["a cloud reading 2 hours ahead", -7200, CLOUD, "term"],
+  ])("decides %s", (_name, age, subject, expected) => {
+    const plan = planBatch(
+      [message(NOW - age, NOW, undefined, subject)],
+      OLDEST_KEPT,
+    );
+    expect(plan.decided[0]?.decision ?? "write").toBe(expected);
+    if (expected === "write") {
+      expect(plan.writes[0]!.reading).toMatchObject({
+        sensorMac: "c1:2b:3c:4d:5e:6f",
+        timestamp: NOW - age,
+      });
+    }
+  });
+
   it("writes valid readings and decides the rest", () => {
     const plan = planBatch(
       [
         message(NOW),
         message(NOW + 1), // every event is kept, no sampling
         message(NOW, NOW, Buffer.from("x")),
-        message(NOW - 7200),
+        message(NOW - 15 * 86400),
         message(
           NOW,
           NOW,

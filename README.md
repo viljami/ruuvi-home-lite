@@ -196,6 +196,11 @@ Once NATS has received a message, JetStream keeps it. The gateway's retained
 `gw_status` messages are stored in the stream and skipped by the indexer.
 Gaps can be counted from each tag's `measurementSequence`.
 
+**Time.** A reading is stored at the time the gateway heard it (`ts`), not when
+it arrived. Readings up to 14 days late are accepted; older ones, and ones
+more than an hour ahead of the clock, stay in the stream but are not shown.
+Every sensor card shows how old its newest reading is.
+
 **Sensors.** The app decodes Ruuvi's data formats 5 (RuuviTag), 3 (older
 RuuviTag firmware), and 6 and E1 (Ruuvi Air: PM1.0 to PM10, CO2, VOC and
 NOx indices, light, and a flag while its sensors calibrate). A Ruuvi Air
@@ -255,9 +260,12 @@ same aggregation on that index from those summaries.
   bucket that straddles it. So the newest points are always exact, and each
   long-view query reads at most about 7 hours of readings.
 - **Late readings rebuild the rollups.** A reading stored for an hour the job
-  already rolled up (ingest stalled for more than 6 hours) makes the backend
-  delete the job and its index and create them again once ingest has caught
-  up, which rolls up everything again.
+  already rolled up (ingest stalled for more than 6 hours, or an old reading
+  arrived) makes the backend delete the job and its index and create them
+  again, which rolls up everything again. It waits until late readings have
+  stopped for 10 minutes and does this at most every 6 hours, so the long
+  views can miss late readings until then (`rollups.rebuildPending` in
+  `GET /api/health`). The hour and day views show them at once.
 - **The job is created only once ingest has caught up** with the stream, so
   a replay is complete before the job passes over its hours. Until then the
   long views read every reading and are slower.

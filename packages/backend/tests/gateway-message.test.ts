@@ -53,6 +53,17 @@ describe("parseGatewayMessage", () => {
     });
   });
 
+  it.each([
+    ["text, as Ruuvi documents it", "1653668027", 1653668027],
+    ["a number", 1653668027, 1653668027],
+    ["not a time", "soon", 1234],
+    ["zero", "0", 1234],
+  ])("reads ts as %s", (_name, ts, expected) => {
+    const payload = Buffer.from(JSON.stringify({ ts, data: RUUVI_BLE_DATA }));
+    const result = parseGatewayMessage(NATS_SUBJECT, payload, 1234);
+    expect(result.ok && result.reading.timestamp).toBe(expected);
+  });
+
   it("uses the receive time when the gateway sends no timestamp", () => {
     const payload = Buffer.from(
       JSON.stringify({

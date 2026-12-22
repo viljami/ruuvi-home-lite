@@ -75,7 +75,11 @@ run("pipeline against real NATS and Edgewit", () => {
 
   const startIngester = async () => {
     ingester = new NatsIngester(connection, config, store);
-    rollups = new RollupKeeper(store, () => ingester.stats.consumerPending === 0);
+    rollups = new RollupKeeper(
+      store,
+      () => ingester.stats.consumerPending === 0,
+      { quietMs: 0, rebuildIntervalMs: 0 },
+    );
     ingester.on("stored", (reading) => rollups.onStored(reading.timestamp));
     await rollups.check(); // learns the watermark before anything is stored
     await ingester.start();

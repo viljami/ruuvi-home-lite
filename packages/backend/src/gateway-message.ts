@@ -37,6 +37,28 @@ export function topicParts(topicOrSubject: string): string[] {
   return topicOrSubject.split(separator);
 }
 
+// Readings copied from Ruuvi Cloud come in on `ruuvi.cloud.<tag>`, in the
+// gateway's message format (see cloud/).
+const CLOUD_SOURCE = "cloud";
+
+export const cloudSubject = (sensorMac: string): string =>
+  `ruuvi.${CLOUD_SOURCE}.${sensorMac.toUpperCase()}`;
+
+export function isCloudTopic(topicOrSubject: string): boolean {
+  const parts = topicParts(topicOrSubject);
+  return parts.length === 3 && parts[1] === CLOUD_SOURCE;
+}
+
+// Ruuvi documents the gateway's `ts` as text ("1653668027"); a number is
+// accepted too. Null when there is no usable time.
+function measuredAt(ts: unknown): number | null {
+  const seconds =
+    typeof ts === "string" && /^\d{1,12}$/.test(ts) ? Number(ts) : ts;
+  return typeof seconds === "number" && seconds > 0
+    ? Math.floor(seconds)
+    : null;
+}
+
 export function isValidTopic(topicOrSubject: string): boolean {
   return (
     topicOrSubject.length > 0 &&
@@ -134,8 +156,7 @@ export function parseGatewayMessage(
     return { ok: false, reason: "no-temperature" };
   }
 
-  const timestamp =
-    typeof ts === "number" && ts > 0 ? Math.floor(ts) : nowSeconds;
+  const timestamp = measuredAt(ts) ?? nowSeconds;
 
   return {
     ok: true,
