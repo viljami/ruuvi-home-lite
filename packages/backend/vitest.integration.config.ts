@@ -12,6 +12,6 @@ export default defineConfig({
     hookTimeout: 60000,
   },
   resolve: {
-    alias: { "@ruuvi-home/shared": resolve(__dirname, "../shared/src") },
+    alias: { "@ruuvi-home/shared": resolve(import.meta.dirname, "../shared/src") },
   },
 });

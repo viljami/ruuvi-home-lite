@@ -24,8 +24,8 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      "@": resolve(__dirname, "./src"),
-      "@ruuvi-home/shared": resolve(__dirname, "../shared/src"),
+      "@": resolve(import.meta.dirname, "./src"),
+      "@ruuvi-home/shared": resolve(import.meta.dirname, "../shared/src"),
     },
   },
   define: {
