@@ -20,13 +20,19 @@ fi
 # file is world-readable; the 700 directory keeps other host users out.
 chmod 644 secrets/edgewit_token
 
+# The Ruuvi Cloud login (scripts/ruuvi-login.sh); empty is not logged in.
+# Compose wants the file to exist.
+[ -f secrets/ruuvi_cloud_token ] || : > secrets/ruuvi_cloud_token
+chmod 644 secrets/ruuvi_cloud_token
+
 if [ ! -f .env ]; then
   umask 077
   cat > .env <<ENV
 # NATS users: the Ruuvi Gateway publishes over MQTT, the backend ingests
-# and keeps sensor names.
+# and keeps sensor names, and the importer adds Ruuvi Cloud history.
 NATS_GATEWAY_PASS=$(random)
 NATS_BACKEND_PASS=$(random)
+NATS_CLOUD_PASS=$(random)
 
 # Disk JetStream may use in total. Keep it below the free space on the SSD;
 # 20 RuuviTags need about 23 GB a year here (README, "Disk use").
@@ -49,4 +55,9 @@ WEB_PORT=80
 # ADMIN_PASSWORD=
 ENV
   echo "Created .env (the gateway's MQTT password is NATS_GATEWAY_PASS)"
+fi
+
+# An .env from before the Ruuvi Cloud importer lacks its NATS password.
+if ! grep -q '^NATS_CLOUD_PASS=' .env; then
+  printf '\n# NATS user of the Ruuvi Cloud importer\nNATS_CLOUD_PASS=%s\n' "$(random)" >> .env
 fi

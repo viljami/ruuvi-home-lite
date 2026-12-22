@@ -12,6 +12,7 @@ A self-hosted dashboard for **RuuviTag** and **Ruuvi Air** sensors behind a Ruuv
 - **Ruuvi Air air quality.** CO₂, PM1.0 to PM10, VOC and NOx indices and light, each in its own lane under the temperature lines on the same time axis. Chips in the header turn each value on and off. A Ruuvi Air's card turns amber from 1000 ppm CO₂ and red from 1500 ppm.
 - **Live.** New readings arrive over a WebSocket as the gateway sends them.
 - **Nothing is sampled away.** Every reading is kept for 3 years. The long views read hourly rollups, so a year of data still draws at once.
+- **Fills gaps from Ruuvi Cloud, if you want.** Log in once and the history from before the install, and from outages, is copied into your own data. Off by default.
 - **Highlight and name sensors.** Click a sensor to bring its lines forward; log in with the admin password to give it a name.
 - **Phones too.** The layout fits small screens, follows the system's light or dark mode, and can be added to the home screen.
 - **RuuviTag formats 3 and 5, Ruuvi Air formats 6 and E1**, checked against Ruuvi's official test vectors.
