@@ -22,7 +22,7 @@
 
 services:
   nats:
-    image: nats:2.12.15-alpine
+    image: nats:2.15.4-alpine
     container_name: ruuvi-nats
     # NATS refuses to start while a variable of its config is unset. An .env
     # older than NATS_CLOUD_PASS gets a random one, which lets nobody in.
@@ -41,7 +41,7 @@ services:
     networks: [ruuvi]
 
   edgewit:
-    image: ${EDGEWIT_IMAGE:-ghcr.io/viljami/edgewit:3.11.1}
+    image: ${EDGEWIT_IMAGE:-ghcr.io/viljami/edgewit:4.0.0}
     container_name: ruuvi-edgewit
     restart: unless-stopped
     # Edgewit reads the initial admin password only from the environment, so

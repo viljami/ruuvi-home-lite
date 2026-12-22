@@ -25,7 +25,7 @@ services:
       - nats_data:/data
 
   edgewit:
-    image: ghcr.io/viljami/edgewit:3.11.1
+    image: ghcr.io/viljami/edgewit:4.0.0
     restart: always
     environment:
       # Variable: OPENSEARCH_INITIAL_ADMIN_PASSWORD, which creates the user

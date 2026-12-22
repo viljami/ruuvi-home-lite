@@ -1,6 +1,6 @@
 # Ruuvi Home Lite backend + dashboard. Multi-arch: builds on linux/arm64
 # (Raspberry Pi 5) and linux/amd64. No native modules.
-FROM node:24-alpine AS builder
+FROM node:26-alpine AS builder
 
 WORKDIR /app
 
@@ -15,7 +15,7 @@ COPY packages/ ./packages
 COPY tsconfig.json ./
 RUN npm run build
 
-FROM node:24-alpine AS production
+FROM node:26-alpine AS production
 
 RUN apk add --no-cache dumb-init curl openssl && \
     addgroup -g 1001 -S nodejs && \

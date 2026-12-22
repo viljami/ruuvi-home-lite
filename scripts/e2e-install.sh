@@ -15,6 +15,8 @@ cd "$(dirname "$0")/.."
 
 IMAGE="${1:?usage: e2e-install.sh APP_IMAGE}"
 DIR="$(mktemp -d)/ruuvi-home-lite"
+# The Edgewit an existing install updates from; set it when the pin moves.
+OLD_EDGEWIT_IMAGE=ghcr.io/viljami/edgewit:3.11.1
 GATEWAY="A1:B2:C3:D4:E5:F6"
 TAG="C1:2B:3C:4D:5E:6F"
 BLE="0201061BFF990405124148FBBE780064FFC003DCA93621128FEF2E0A68DC30"
@@ -28,8 +30,8 @@ fail() {
   exit 1
 }
 
-echo "--- First install"
-install
+echo "--- First install, with the Edgewit of the previous release"
+EDGEWIT_IMAGE="$OLD_EDGEWIT_IMAGE" install
 before="$(fingerprint)"
 grep -qE '^ADMIN_PASSWORD=[0-9a-f]{16}$' "$DIR/.env" || fail "no random admin password in .env"
 
@@ -46,8 +48,14 @@ for _ in $(seq 30); do
 done
 [ "$(stored)" = 1 ] || fail "the reading was not stored"
 
-echo "--- A second run changes no password"
+echo "--- A second run updates Edgewit, keeps the reading and changes no password"
 install
+[ "$(docker inspect -f '{{.Config.Image}}' ruuvi-edgewit)" != "$OLD_EDGEWIT_IMAGE" ] || fail "Edgewit was not updated"
+for _ in $(seq 30); do
+  [ "$(stored)" = 1 ] && break
+  sleep 2
+done
+[ "$(stored)" = 1 ] || fail "the reading is gone after the Edgewit update"
 [ "$(fingerprint)" = "$before" ] || fail "a second run changed .env or the Edgewit password"
 [ "$(stat -c %a "$DIR/secrets")" = 700 ] || fail "secrets/ is not 700"
 [ "$(stat -c %a "$DIR/.env")" = 600 ] || fail ".env is not 600"

@@ -7,7 +7,7 @@
   "types": "dist/server.d.ts",
   "scripts": {
     "build": "tsc",
-    "dev": "tsc --watch & nodemon dist/server.js",
+    "dev": "tsc --watch & node --watch dist/server.js",
     "start": "node dist/server.js",
     "test": "vitest --run",
     "test:watch": "vitest --watch",
@@ -21,17 +21,16 @@
     "@nats-io/kv": "^3.5.0",
     "@nats-io/transport-node": "^3.5.0",
     "@ruuvi-home/shared": "file:../shared",
-    "ws": "^8.16.0"
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@ruuvi-home/shared": "file:../shared",
-    "@types/node": "^24.19.5",
-    "@types/ws": "^8.18.1",
-    "mqtt": "^5.18.0",
-    "nodemon": "^3.1.10",
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    "mqtt": "^5.18.1",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2",
-    "ws": "^8.18.2"
+    "ws": "^8.23.4"
   },
   "files": [
     "dist"
