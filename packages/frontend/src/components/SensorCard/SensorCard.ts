@@ -4,8 +4,13 @@ import { airSummary } from "../../utils/AirQuality.js";
 import { oneDecimal } from "../../utils/Format.js";
 import "./SensorCard.css";
 
+// Older than this, a card is dimmed as offline.
+const OFFLINE_SECONDS = 300;
+
 export interface SensorCardConfig {
-  reading: SensorReadingWithAge;
+  // `receivedAt` (epoch ms): when the page got the reading. Its age counts on
+  // from there, so a sensor that falls silent does not look fresh.
+  reading: SensorReadingWithAge & { receivedAt?: number };
   sensorIndex: number;
   colors: string[];
   sensorNames: Map<string, string>;
@@ -63,22 +68,32 @@ export class SensorCard extends HTMLElement {
     return customName || this.config.reading.sensorMac.slice(-8).toUpperCase();
   }
 
+  private get ageSeconds(): number {
+    const { secondsAgo, timestamp, receivedAt } = this.config.reading;
+    if (secondsAgo === undefined) {
+      return Math.floor(Date.now() / 1000) - timestamp;
+    }
+    const sinceReceived =
+      receivedAt === undefined ? 0 : (Date.now() - receivedAt) / 1000;
+    return secondsAgo + Math.max(sinceReceived, 0);
+  }
+
   get isOffline(): boolean {
-    const now = Math.floor(Date.now() / 1000);
-    const secondsAgo =
-      this.config.reading.secondsAgo !== undefined
-        ? this.config.reading.secondsAgo
-        : now - this.config.reading.timestamp;
-    return secondsAgo > 300; // 5 minutes
+    return this.ageSeconds > OFFLINE_SECONDS;
+  }
+
+  // Brings the age up to date without new data; safe while hovered.
+  refreshAge(): void {
+    if (this.ageElement) {
+      this.ageElement.textContent = TimeFormatter.formatAge(this.ageSeconds);
+      this.ageElement.title = `Measured ${new Date(
+        this.config.reading.timestamp * 1000,
+      ).toLocaleString()}`;
+    }
+    this.classList.toggle("sensor-offline", this.isOffline);
   }
 
   private render(): void {
-    const now = Math.floor(Date.now() / 1000);
-    const secondsAgo =
-      this.config.reading.secondsAgo !== undefined
-        ? this.config.reading.secondsAgo
-        : now - this.config.reading.timestamp;
-
     // Apply classes for state management
     this.className = `${this.isOffline ? "sensor-offline" : ""} ${this.config.isActive ? "sensor-active" : ""}`;
     this.style.setProperty("--sensor-color", this.sensorColor);
@@ -87,9 +102,7 @@ export class SensorCard extends HTMLElement {
     this.style.setProperty("-webkit-tap-highlight-color", "transparent");
     this.setAttribute("data-sensor-mac", this.config.reading.sensorMac);
 
-    const ageText = TimeFormatter.formatAge(secondsAgo);
     const shouldShowHumidity = this.config.reading.humidity !== null;
-    const shouldShowAge = secondsAgo > 300;
 
     // Check if we need to create the DOM structure or just update it
     if (!this.leftContainer) {
@@ -113,11 +126,9 @@ export class SensorCard extends HTMLElement {
       this.macElement.className = "sensor-mac";
       this.leftContainer.appendChild(this.macElement);
 
-      if (shouldShowAge) {
-        this.ageElement = document.createElement("div");
-        this.ageElement.className = "sensor-age";
-        this.leftContainer.appendChild(this.ageElement);
-      }
+      this.ageElement = document.createElement("div");
+      this.ageElement.className = "sensor-age";
+      this.leftContainer.appendChild(this.ageElement);
 
       this.appendChild(this.leftContainer);
 
@@ -146,16 +157,6 @@ export class SensorCard extends HTMLElement {
       } else if (!shouldShowHumidity && this.humidityElement) {
         this.humidityElement.remove();
         this.humidityElement = null;
-      }
-
-      // Handle age element (may need to add/remove)
-      if (shouldShowAge && !this.ageElement && this.leftContainer) {
-        this.ageElement = document.createElement("div");
-        this.ageElement.className = "sensor-age";
-        this.leftContainer.appendChild(this.ageElement);
-      } else if (!shouldShowAge && this.ageElement) {
-        this.ageElement.remove();
-        this.ageElement = null;
       }
 
       // Update admin-specific attributes for the MAC element
@@ -188,9 +189,7 @@ export class SensorCard extends HTMLElement {
       this.macElement.textContent = this.displayName;
     }
 
-    if (this.ageElement && shouldShowAge) {
-      this.ageElement.textContent = ageText;
-    }
+    this.refreshAge();
 
     this.renderAir();
   }
@@ -269,12 +268,6 @@ export class SensorCard extends HTMLElement {
 
     this.config = { ...this.config, ...newConfig };
 
-    const now = Math.floor(Date.now() / 1000);
-    const secondsAgo =
-      this.config.reading.secondsAgo !== undefined
-        ? this.config.reading.secondsAgo
-        : now - this.config.reading.timestamp;
-
     // Check if significant data has changed
     const currentTemp = this.tempElement?.textContent;
     const newTemp = `${oneDecimal(this.config.reading.temperature)}°C`;
@@ -283,7 +276,7 @@ export class SensorCard extends HTMLElement {
     const newHumidity =
       typeof humidity === "number" ? `${oneDecimal(humidity)}%` : null;
     const currentAge = this.ageElement?.textContent;
-    const newAge = TimeFormatter.formatAge(secondsAgo);
+    const newAge = TimeFormatter.formatAge(this.ageSeconds);
     const wasActive = this.classList.contains("sensor-active");
     const currentAir = this.airElement?.textContent ?? null;
     const newAir = airSummary(this.config.reading)?.text ?? null;
@@ -294,7 +287,7 @@ export class SensorCard extends HTMLElement {
       currentHumidity === newHumidity &&
       currentAir === newAir &&
       currentAge === newAge &&
-      this.isOffline === secondsAgo > 300 &&
+      this.classList.contains("sensor-offline") === this.isOffline &&
       wasActive === !!this.config.isActive
     ) {
       return;

@@ -161,9 +161,9 @@ describe("SensorCard", () => {
 
   describe("TimeFormatter.formatAge", () => {
     it("should format seconds correctly", () => {
-      expect(TimeFormatter.formatAge(0)).toBe("");
-      expect(TimeFormatter.formatAge(30)).toBe("");
-      expect(TimeFormatter.formatAge(59)).toBe("");
+      expect(TimeFormatter.formatAge(0)).toBe("now");
+      expect(TimeFormatter.formatAge(30)).toBe("now");
+      expect(TimeFormatter.formatAge(59)).toBe("now");
     });
 
     it("should format minutes correctly", () => {
@@ -184,7 +184,7 @@ describe("SensorCard", () => {
     });
 
     it("should handle negative values", () => {
-      expect(TimeFormatter.formatAge(-10)).toBe("");
+      expect(TimeFormatter.formatAge(-10)).toBe("now");
     });
   });
 
@@ -241,7 +241,6 @@ describe("SensorCard", () => {
     });
 
     it("should display age correctly", () => {
-      // The new implementation only shows age for readings older than 5 minutes
       const oldReading = { ...mockReading, secondsAgo: 360 }; // 6 minutes old
       const cardWithAge = new SensorCard({
         reading: oldReading,
@@ -255,6 +254,24 @@ describe("SensorCard", () => {
 
       const ageElement = cardWithAge.querySelector(".sensor-age");
       expect(ageElement?.textContent).toBe("6m");
+    });
+
+    it.each([
+      [0, "now"],
+      [90, "1m"],
+      [2 * 86400, "2d"],
+    ])("shows the age of a reading %i seconds old", (secondsAgo, text) => {
+      card.update({ reading: { ...mockReading, secondsAgo } });
+      expect(card.querySelector(".sensor-age")?.textContent).toBe(text);
+    });
+
+    it("ages, and goes offline, without new data", () => {
+      const receivedAt = Date.now();
+      card.update({ reading: { ...mockReading, secondsAgo: 0, receivedAt } });
+      vi.spyOn(Date, "now").mockReturnValue(receivedAt + 7 * 60_000);
+      card.refreshAge();
+      expect(card.querySelector(".sensor-age")?.textContent).toBe("7m");
+      expect(card.classList.contains("sensor-offline")).toBe(true);
     });
 
     it("should add offline class when sensor is offline", () => {
@@ -298,7 +315,6 @@ describe("SensorCard", () => {
       expect(card.querySelector(".sensor-temp")).not.toBeNull();
       expect(card.querySelector(".sensor-mac")).not.toBeNull();
 
-      // Note: age element might not exist for recent readings
       // Check for overall structure instead
       expect(card.getAttribute("data-sensor-mac")).toBe("AA:BB:CC:DD:EE:FF");
     });
@@ -451,7 +467,6 @@ describe("SensorCard", () => {
     });
 
     it("should update age display", () => {
-      // Make the reading old enough to display age (>5 minutes)
       const newReading = { ...mockReading, secondsAgo: 360 };
       card.update({ reading: newReading });
 

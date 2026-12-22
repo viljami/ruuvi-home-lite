@@ -24,10 +24,16 @@ import type {
   SensorNamesMessage,
 } from "./types/index.js";
 
+// How often the cards' ages move on.
+const AGE_REFRESH_MS = 15_000;
+
 class RuuviApp {
   private wsManager!: WebSocketManager;
   private sensorCards = new Map<string, SensorCard>();
-  private latestReadings = new Map<string, SensorReadingWithAge>();
+  private latestReadings = new Map<
+    string,
+    SensorReadingWithAge & { receivedAt: number }
+  >();
   private sensorNames = new Map<string, string>();
   private colors = [
     "#4a9eff", // bright blue
@@ -83,6 +89,10 @@ class RuuviApp {
     // Then connect to WebSocket and set up viewport listeners
     this.initializeWebSocket();
     this.setupViewportListeners();
+    setInterval(
+      () => this.sensorCards.forEach((card) => card.refreshAge()),
+      AGE_REFRESH_MS,
+    );
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") this.refresh();
     });
@@ -160,7 +170,8 @@ class RuuviApp {
 
     this.latestReadings.set(normalizedMac, {
       ...message.data,
-      secondsAgo: now - message.data.timestamp,
+      secondsAgo: Math.max(now - message.data.timestamp, 0),
+      receivedAt: Date.now(),
     });
 
     this.updateSensorCard(normalizedMac);
@@ -172,7 +183,11 @@ class RuuviApp {
   private handleLatestReadings(message: LatestReadingsMessage): void {
     message.data.forEach((reading) => {
       const mac = reading.sensorMac.toLowerCase();
-      this.latestReadings.set(mac, { ...reading, sensorMac: mac });
+      this.latestReadings.set(mac, {
+        ...reading,
+        sensorMac: mac,
+        receivedAt: Date.now(),
+      });
     });
     this.renderLatestReadings();
   }

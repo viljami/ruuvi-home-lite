@@ -78,10 +78,26 @@ sensor-card:hover::before {
 .sensor-air {
   font-size: var(--font-size-sm);
   color: var(--color-text-light);
-  flex-shrink: 1;
+  order: 1; /* on a line of its own, under the name and the age */
+  flex-basis: 100%;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+sensor-card:has(.sensor-air) {
+  height: 44px;
+  max-height: 44px;
+}
+
+sensor-card:has(.sensor-air) .sensor-left {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+/* Wrapping looks at the name's basis, so it must leave room for the rest */
+sensor-card:has(.sensor-air) .sensor-mac {
+  flex-basis: 0;
 }
 
 .sensor-air[data-co2="elevated"] {
