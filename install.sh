@@ -14,7 +14,7 @@ set -euo pipefail
 REPO="viljami/ruuvi-home-lite"
 APP_IMAGE="ghcr.io/viljami/ruuvi-home-lite"
 # The files an install needs, as paths in the repository.
-FILES="docker-compose.yml docker-compose.https.yml deploy/nats/nats.conf scripts/setup.sh scripts/ruuvi-login.sh install.sh"
+FILES="docker-compose.yml docker-compose.https.yml deploy/nats/nats.conf deploy/nats/nats-tls.conf scripts/setup.sh scripts/mqtt-cert.sh scripts/mqtt-check.sh scripts/ruuvi-login.sh install.sh"
 HEALTH_TRIES=60 # 5 s apart
 MIN_DISK_GB=240 # what a "256 GB" SSD shows after partitioning
 
@@ -25,6 +25,7 @@ ASSUME_YES=0
 PURGE=0
 SOURCE=""
 IMAGE=""
+MQTT_ADDRESS=""
 
 usage() {
   cat <<'USAGE'
@@ -39,6 +40,14 @@ Install or upgrade (the default):
 Manage an install:
   --status        Show the containers and the app's health
   --reindex       Rebuild Edgewit by replaying the JetStream stream
+  --mqtt-tls      Switch MQTT over TLS on, or make a certificate for another
+                  address when it is on. The gateway then needs new settings,
+                  which this prints.
+  --mqtt-address ADDRESS
+                  With --mqtt-tls: this machine's IPv4 address or host name, as
+                  the gateway will have it. Default: asks
+  --mqtt-tls-off  Go back to plain MQTT on port 1883
+  --mqtt-check    Check the MQTT port, the login and the gateway's connection
   --cloud-login   Log in to Ruuvi Cloud and fill gaps from its history
   --cloud-logout  Stop that and forget the login. Imported readings are kept.
   --cloud-remove  Log out and also delete every reading imported from it
@@ -81,6 +90,10 @@ parse_args() {
       --yes | -y) ASSUME_YES=1 ;;
       --status) ACTION="status" ;;
       --reindex) ACTION="reindex" ;;
+      --mqtt-tls) ACTION="mqtt_tls" ;;
+      --mqtt-address) MQTT_ADDRESS="${2:?--mqtt-address needs a value}"; shift ;;
+      --mqtt-tls-off) ACTION="mqtt_tls_off" ;;
+      --mqtt-check) ACTION="mqtt_check" ;;
       --cloud-login) ACTION="cloud_login" ;;
       --cloud-logout) ACTION="cloud_logout" ;;
       --cloud-remove) ACTION="cloud_remove" ;;
@@ -95,6 +108,9 @@ parse_args() {
   done
   if [ "$PURGE" = 1 ] && [ "$ACTION" != "uninstall" ]; then
     die "--purge goes with --uninstall."
+  fi
+  if [ -n "$MQTT_ADDRESS" ] && [ "$ACTION" != "mqtt_tls" ]; then
+    die "--mqtt-address goes with --mqtt-tls."
   fi
 }
 
@@ -199,7 +215,7 @@ fetch_files() {
     fi
     mv "$target.new" "$target"
   done
-  chmod 755 "$DIR/scripts/setup.sh" "$DIR/scripts/ruuvi-login.sh" "$DIR/install.sh"
+  chmod 755 "$DIR"/scripts/*.sh "$DIR/install.sh"
 }
 
 # Sets KEY=VALUE in DIR/.env, replacing an existing line for KEY.
@@ -261,12 +277,63 @@ web_https() {
     set_env WEB_HOSTNAME "$(hostname),$(hostname).local,$(host_address)"
 }
 
+env_value() { sed -n "s/^$1=//p" "$DIR/.env" 2>/dev/null | tail -n 1; }
+
+mqtt_tls_enabled() { [ "$(env_value MQTT_TLS)" = true ]; }
+
+# MQTT over TLS: asked once (no without a terminal or with --yes) and kept
+# in .env as MQTT_TLS. --mqtt-tls and --mqtt-tls-off change it later.
+mqtt_tls_question() {
+  local answer=""
+  [ -z "$(env_value MQTT_TLS)" ] || return 0
+  if [ "$ASSUME_YES" != 1 ] && { : </dev/tty; } 2>/dev/null; then
+    cat >/dev/tty <<'TEXT'
+MQTT over TLS encrypts the gateway's password and readings on your network.
+You upload a certificate to the gateway for it; on an existing install no
+readings arrive until you have done that. You can switch it on later too.
+TEXT
+    printf 'Use MQTT over TLS? [y/N] ' >/dev/tty
+    read -r answer </dev/tty
+  fi
+  case "$answer" in
+  y | Y | yes | YES) mqtt_tls_on ;;
+  *) set_env MQTT_TLS false ;;
+  esac
+}
+
+# Makes the certificate and sets .env. A certificate that already is for the
+# address stays: the gateway has a copy of it.
+mqtt_tls_on() {
+  local address="$MQTT_ADDRESS" default cert="$DIR/mqtt-tls/server.crt"
+  if [ -z "$address" ]; then
+    default="$(env_value MQTT_TLS_ADDRESS)"
+    default="${default:-$(host_address)}"
+    if [ "$ASSUME_YES" != 1 ] && { : </dev/tty; } 2>/dev/null; then
+      printf "This machine's address, exactly as the gateway will have it [%s]: " "$default" >/dev/tty
+      read -r address </dev/tty
+    fi
+    address="${address:-$default}"
+  fi
+  if [ "$address" != "$(env_value MQTT_TLS_ADDRESS)" ] ||
+    [ ! -f "$DIR/mqtt-tls/server.key" ] ||
+    ! openssl x509 -in "$cert" -noout -checkend 2592000 >/dev/null 2>&1; then
+    command -v openssl >/dev/null || die "openssl is required: apt-get install -y openssl"
+    say "Making a certificate for $address"
+    bash "$DIR/scripts/mqtt-cert.sh" "$DIR/mqtt-tls" "$address" "$(hostname)" "$(hostname).local" ||
+      die "Could not make the certificate. MQTT is unchanged."
+    set_env MQTT_TLS_ADDRESS "$address"
+  fi
+  set_env MQTT_TLS true
+  set_env MQTT_PORT 8883
+}
+
 configure() {
   # Creates .env and secrets/edgewit_token with random passwords, only when
   # they do not exist yet.
   sh "$DIR/scripts/setup.sh" >/dev/null
   admin_password
   web_https
+  mqtt_tls_question
   set_env COMPOSE_PROJECT_NAME ruuvi-home-lite
   set_env RUUVI_IMAGE "${IMAGE:-$APP_IMAGE:$TAG}"
 }
@@ -328,10 +395,53 @@ host_address() {
   echo "${address:-$(hostname)}"
 }
 
-summary() {
-  local address password admin https_note
+# What to type into the gateway, for the MQTT in use.
+gateway_settings() {
+  local address password
   address="$(host_address)"
-  password="$(sed -n 's/^NATS_GATEWAY_PASS=//p' "$DIR/.env")"
+  password="$(env_value NATS_GATEWAY_PASS)"
+  if mqtt_tls_enabled; then
+    address="$(env_value MQTT_TLS_ADDRESS)"
+    cat <<SETTINGS
+Copy the certificate to the computer you set up the gateway from. Run there:
+
+  scp ${SUDO_USER:-<user>}@$address:$DIR/mqtt-tls/server.crt ruuvi-mqtt.crt
+
+Ruuvi Gateway settings (gateway web UI, Cloud options, MQTT):
+
+  Transport      MQTT over SSL
+  Server         $address  (exactly this, or the gateway refuses the certificate)
+  Port           8883
+  Username       gateway
+  Password       $password
+  Certificate    tick "Use custom SSL certificate for the server" and upload
+                 ruuvi-mqtt.crt. Leave the client certificate off.
+SETTINGS
+  else
+    cat <<SETTINGS
+Ruuvi Gateway settings (gateway web UI, Cloud options, MQTT):
+
+  Transport      MQTT over TCP
+  Server         $address
+  Port           1883
+  Username       gateway
+  Password       $password
+SETTINGS
+  fi
+  cat <<SETTINGS
+  Topic prefix   ruuvi/<gateway MAC> (the default)
+  Data format    Raw (not Decoded: the app decodes the raw data itself)
+  Interval       0 (send every advertisement)
+
+Then confirm that the gateway is connected:
+
+  sudo bash $DIR/install.sh --mqtt-check
+SETTINGS
+}
+
+summary() {
+  local address admin https_note
+  address="$(host_address)"
   admin="$(sed -n 's/^ADMIN_PASSWORD=//p' "$DIR/.env" | tail -n 1)"
   admin="${admin:-off (set ADMIN_PASSWORD in $DIR/.env)}"
   https_note=""
@@ -345,21 +455,14 @@ Ruuvi Home Lite $VERSION is running.
   Dashboard   $(dashboard_url "$address")$https_note
   Admin       $admin (the gear button; for renaming sensors)
 
-Ruuvi Gateway settings (gateway web UI, Cloud options, MQTT):
-
-  Server         $address
-  Port           1883 (TCP)
-  Username       gateway
-  Password       $password
-  Topic prefix   ruuvi/<gateway MAC> (the default)
-  Data format    Raw (not Decoded: the app decodes the raw data itself)
-  Interval       0 (send every advertisement)
+$(gateway_settings)
 
 Manage it:
 
   sudo bash $DIR/install.sh --status      containers and health
   sudo bash $DIR/install.sh               upgrade to the newest release
   sudo bash $DIR/install.sh --reindex     rebuild Edgewit from the stream
+  sudo bash $DIR/install.sh --mqtt-tls    encrypt the gateway's MQTT (--mqtt-tls-off: undo)
   sudo bash $DIR/install.sh --cloud-login fill gaps from Ruuvi Cloud history
   cd $DIR && sudo docker compose logs -f  follow the logs
 
@@ -411,6 +514,64 @@ do_status() {
     echo "Ruuvi Cloud import, the newest messages:"
     compose logs --no-log-prefix --tail=3 cloud-import
   fi
+}
+
+do_mqtt_tls() {
+  require_install
+  [ -f "$DIR/deploy/nats/nats-tls.conf" ] || die "Upgrade first: sudo bash $DIR/install.sh"
+  mqtt_tls_on
+  # Also when only the certificate changed, which Compose does not see.
+  compose up -d --force-recreate --no-deps nats
+  wait_healthy
+  say "MQTT over TLS is on. Set up the gateway now: until then no readings arrive."
+  echo
+  gateway_settings
+}
+
+# Keeps the certificate, so switching on again needs no new upload.
+do_mqtt_tls_off() {
+  require_install
+  set_env MQTT_TLS false
+  set_env MQTT_PORT 1883
+  compose up -d --no-deps nats
+  wait_healthy
+  say "MQTT is plain again. Change the gateway back:"
+  echo
+  gateway_settings
+}
+
+# Follows the gateway's way in, so the first FAIL is the thing to fix.
+do_mqtt_check() {
+  require_install
+  local connection problem
+  if mqtt_tls_enabled; then
+    say "MQTT over TLS on port 8883"
+    MQTT_PASSWORD="$(env_value NATS_GATEWAY_PASS)" bash "$DIR/scripts/mqtt-check.sh" \
+      "$(env_value MQTT_TLS_ADDRESS)" "$DIR/mqtt-tls/server.crt" localhost || exit 1
+  else
+    say "Plain MQTT on port 1883"
+  fi
+  # NATS's own list of connections. Its objects are pretty-printed, one field
+  # a line; the gateway is the only MQTT client.
+  connection="$(compose exec -T nats wget -qO- 'http://127.0.0.1:8222/connz?auth=1' |
+    awk '/^ *"ip":/ { gsub(/[",]/, ""); ip = $2 }
+      /^ *"mqtt_client":/ { gsub(/[",]/, ""); print $2 " from " ip }')" || connection=""
+  if [ -n "$connection" ]; then
+    echo "  ok    the gateway is connected: $connection"
+    echo "  New readings: the dashboard's cards show how old each one is."
+    return 0
+  fi
+  echo "  FAIL  no gateway is connected"
+  problem="$(compose logs --no-log-prefix --since 15m nats 2>&1 | grep -iE 'TLS handshake error|authentication error' | tail -n 3)" || true
+  if [ -n "$problem" ]; then
+    echo "  These tried in the last 15 minutes and failed:"
+    printf '%s\n' "$problem"
+    echo "  A TLS handshake error is the certificate: upload it to the gateway again and"
+    echo "  compare the gateway's server setting with the one above, letter by letter."
+  else
+    echo "  Nothing has tried in the last 15 minutes: check the gateway's server and port."
+  fi
+  exit 1
 }
 
 cloud_enabled() { grep -q '^COMPOSE_PROFILES=cloud$' "$DIR/.env"; }
@@ -480,6 +641,9 @@ main() {
     install) do_install ;;
     status) do_status ;;
     reindex) do_reindex ;;
+    mqtt_tls) do_mqtt_tls ;;
+    mqtt_tls_off) do_mqtt_tls_off ;;
+    mqtt_check) do_mqtt_check ;;
     cloud_login) do_cloud_login ;;
     cloud_logout) do_cloud_logout ;;
     cloud_remove) do_cloud_remove ;;

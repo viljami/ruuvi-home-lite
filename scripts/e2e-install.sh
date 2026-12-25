@@ -2,14 +2,14 @@
 # End-to-end test of install.sh on a clean machine (CI runs it on arm64 and
 # amd64). Installs from this checkout with a locally built app image, sends
 # one Ruuvi Gateway message over MQTT, checks it is stored, then checks that
-# a second run keeps the passwords and that --uninstall --purge removes
-# everything.
+# a second run keeps the passwords, that MQTT over TLS switches on and off,
+# and that --uninstall --purge removes everything.
 #
 #   docker build -t ruuvi-home-lite:ci .
 #   sudo scripts/e2e-install.sh ruuvi-home-lite:ci
 #
-# It uses ports 1883 and 80 and the Docker project ruuvi-home-lite, so never
-# run it on a machine with a real install.
+# It uses ports 1883, 8883 and 80 and the Docker project ruuvi-home-lite, so
+# never run it on a machine with a real install.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -63,6 +63,40 @@ done
 echo "--- --status"
 grep -q '"healthy":true' <<<"$(bash "$DIR/install.sh" --dir "$DIR" --status)" || fail "--status is not healthy"
 
+echo "--- --mqtt-tls: the gateway's TLS settings work, plain MQTT and a missing certificate do not"
+bash "$DIR/install.sh" --dir "$DIR" --mqtt-tls --yes
+address="$(sed -n 's/^MQTT_TLS_ADDRESS=//p' "$DIR/.env")"
+[ "$(stat -c %a "$DIR/mqtt-tls/server.key")" = 600 ] || fail "server.key is not 600"
+publish() {
+  docker run --rm -i --network host -v "$DIR/mqtt-tls/server.crt:/server.crt:ro" eclipse-mosquitto:2 mosquitto_pub \
+    -h "$address" -u gateway -P "$password" -i "$GATEWAY" -t "ruuvi/$GATEWAY/$TAG" "$@"
+}
+publish -p 1883 -m "$message" 2>/dev/null && fail "plain MQTT still works"
+publish -p 8883 --tls-use-os-certs -m "$message" 2>/dev/null && fail "TLS works without the certificate"
+later=$((now + 1))
+{
+  echo "{\"gw_mac\":\"$GATEWAY\",\"rssi\":-73,\"aoa\":[],\"gwts\":$later,\"ts\":$later,\"data\":\"$BLE\",\"coords\":\"\"}"
+  sleep 30 # stay connected for --mqtt-check
+} | publish -p 8883 --cafile /server.crt -l &
+for _ in $(seq 10); do
+  check="$(bash "$DIR/install.sh" --dir "$DIR" --mqtt-check 2>&1)" && break
+  sleep 2
+done
+grep -q "ok    the gateway is connected: $GATEWAY" <<<"$check" || fail "--mqtt-check: $check"
+wait
+for _ in $(seq 30); do
+  [ "$(stored)" = 2 ] && break
+  sleep 2
+done
+[ "$(stored)" = 2 ] || fail "the reading sent over TLS was not stored"
+certificate="$(sha256sum "$DIR/mqtt-tls/server.crt")"
+install
+[ "$(sha256sum "$DIR/mqtt-tls/server.crt")" = "$certificate" ] || fail "an upgrade changed the certificate"
+[ "$(sed -n 's/^MQTT_TLS=//p' "$DIR/.env")" = true ] || fail "an upgrade switched MQTT over TLS off"
+bash "$DIR/install.sh" --dir "$DIR" --mqtt-tls-off
+docker run --rm --network host eclipse-mosquitto:2 mosquitto_pub -h localhost -p 1883 \
+  -u gateway -P "$password" -i "$GATEWAY" -t "ruuvi/$GATEWAY/$TAG" -m "$message" || fail "plain MQTT does not work after --mqtt-tls-off"
+
 echo "--- The Ruuvi Cloud importer starts, and --cloud-remove leaves gateway readings"
 # Without a login: CI must not call Ruuvi Cloud.
 echo "COMPOSE_PROFILES=cloud" >>"$DIR/.env"
@@ -76,10 +110,10 @@ grep -q "Not logged in" <<<"$(docker logs ruuvi-cloud-import 2>&1)" || fail "the
 purge="$(bash "$DIR/install.sh" --dir "$DIR" --cloud-remove --yes 2>&1)" || fail "--cloud-remove: $purge"
 grep -q "Deleted 0 imported readings" <<<"$purge" || fail "--cloud-remove: $purge"
 for _ in $(seq 60); do
-  [ "$(stored)" = 1 ] && break
+  [ "$(stored)" = 2 ] && break
   sleep 2
 done
-[ "$(stored)" = 1 ] || fail "the gateway reading did not come back after --cloud-remove"
+[ "$(stored)" = 2 ] || fail "the gateway readings did not come back after --cloud-remove"
 
 echo "--- --uninstall --purge removes everything"
 bash "$DIR/install.sh" --dir "$DIR" --uninstall --purge --yes

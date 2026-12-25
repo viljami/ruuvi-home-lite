@@ -60,6 +60,8 @@ It works the same on any 64-bit Linux (arm64 or amd64). The dashboard is on
 | `sudo bash /opt/ruuvi-home-lite/install.sh` | Upgrade to the newest release. Data and passwords are kept. |
 | `sudo bash /opt/ruuvi-home-lite/install.sh --status` | Containers and `GET /api/health` |
 | `sudo bash /opt/ruuvi-home-lite/install.sh --reindex` | [Rebuild Edgewit from the stream](#rebuild-edgewit-from-the-stream) |
+| `sudo bash /opt/ruuvi-home-lite/install.sh --mqtt-tls` | [Encrypt the gateway's MQTT](#mqtt-over-tls); `--mqtt-tls-off` undoes it |
+| `sudo bash /opt/ruuvi-home-lite/install.sh --mqtt-check` | Check the MQTT port, the login and the gateway's connection |
 | `sudo bash /opt/ruuvi-home-lite/install.sh --cloud-login` | [Fill gaps from Ruuvi Cloud](#ruuvi-cloud-history) |
 | `sudo bash /opt/ruuvi-home-lite/install.sh --uninstall` | Stop and remove the containers; data and settings stay |
 | `sudo bash /opt/ruuvi-home-lite/install.sh --uninstall --purge` | Also delete every reading, sensor name and password |
@@ -143,7 +145,7 @@ Balena takes no variables in `ports`, so to use another port, edit the
 ## How it works
 
 ```
-Ruuvi Gateway --MQTT--> NATS (MQTT listener, port 1883)
+Ruuvi Gateway --MQTT--> NATS (MQTT listener, port 1883, or 8883 with TLS)
                          |  stream RUUVI: every message, 3 years
                          |  bucket ruuvi_sensor_names: sensor names
 Ruuvi Cloud --cloud-import--^  (optional: history, only where there are gaps)
@@ -224,7 +226,7 @@ gateway's web UI, under Cloud options, choose **MQTT**:
 | Setting | Value |
 | --- | --- |
 | Server | the Pi's address |
-| Port | `1883` (transport TCP) |
+| Port | `1883` (transport TCP), or `8883` with [MQTT over TLS](#mqtt-over-tls) |
 | Username | `gateway` (exactly this; NATS knows no other gateway user) |
 | Password | `NATS_GATEWAY_PASS` (from `.env`, or the `nats` service variables on balena) |
 | Topic prefix | `ruuvi/<gateway MAC>` (the default) |
@@ -266,6 +268,84 @@ squares for PM, triangles for VOC and NOx, diamonds for light). The choice
 lasts until the page is reloaded. The week, month and year views read the
 Air averages from the hourly rollups; a rollup job from an earlier version
 is rebuilt once to add them.
+
+## MQTT over TLS
+
+Plain MQTT sends the gateway's password and readings over your network in
+clear text. With TLS they are encrypted, and the gateway checks that it talks
+to your server and no other. The setup makes a self-signed certificate, valid
+for 10 years, which you upload to the gateway once.
+
+TLS on port 8883 **replaces** plain MQTT on 1883. From step 2 until the
+gateway is set up in step 4 no readings arrive, so do them in one go. Each step
+ends with a check: go on when it holds.
+
+**1. Prepare.** Give the server a fixed IP address (a DHCP reservation in your
+router) and update the gateway to the newest firmware, which has had several
+TLS fixes.
+*Check:* the dashboard shows fresh readings over plain MQTT, if this is an
+existing install.
+
+**2. Switch TLS on.** A new install asks. The first upgrade to a version with
+this feature may still run the old installer, which does not ask. At any later
+time, run:
+
+```bash
+sudo bash /opt/ruuvi-home-lite/install.sh --mqtt-tls     # install.sh
+balena/setup.sh --mqtt-tls <fleet>                       # balena, from an updated clone
+```
+
+It asks for the server's address. Type exactly what you will type into the
+gateway, normally the IP address.
+*Check:* with install.sh, `sudo bash /opt/ruuvi-home-lite/install.sh
+--mqtt-check` prints three `ok` lines (certificate, TLS, login) and then `FAIL
+no gateway is connected`, which is right at this point. With balena, run the
+`scripts/mqtt-check.sh` command that the wizard prints, once the device has
+the new release.
+
+**3. Get the certificate** onto the computer you open the gateway's web page
+with. The installer prints the `scp` command for it; the balena wizard saves the
+file on your computer and prints where.
+*Check:* the file starts with `-----BEGIN CERTIFICATE-----`. Never copy
+`server.key`: it is secret and the gateway does not need it.
+
+**4. Set up the gateway**, in its web page under Cloud options, MQTT:
+
+| Setting | Value |
+| --- | --- |
+| Transport | MQTT over SSL |
+| Server | the address from step 2, letter by letter |
+| Port | `8883` |
+| Username, password | as before |
+| Use client SSL certificate | off |
+| Use custom SSL certificate for the server | on, and upload the file from step 3 |
+| Topic prefix, data format, interval | [as before](#ruuvi-gateway-settings) |
+
+*Check:* the gateway tests the connection when you go on, and accepts it.
+
+**5. Confirm.** *Check:* `--mqtt-check` now ends with `ok the gateway is
+connected`, and the sensor cards on the dashboard show new readings. On
+balena, look at the cards.
+
+**When it fails:**
+
+| What you see | Cause |
+| --- | --- |
+| The gateway says `ESP_ERR_MBEDTLS_SSL_HANDSHAKE_FAILED`, or `--mqtt-check` shows a TLS handshake error | The gateway's server is not exactly the certificate's address (an IP address in one and a name in the other is enough), or the certificate is not uploaded |
+| `the login as gateway was refused` | `NATS_GATEWAY_PASS` was changed without restarting NATS: run the installer again |
+| The first three lines of `--mqtt-check` are `ok`, and nothing has tried to connect | The gateway has another server or port, or a firewall blocks 8883 |
+| The server got a new address | Run step 2 again, then steps 3 to 5 with the new certificate |
+
+**To go back** to plain MQTT, run `install.sh --mqtt-tls-off` or
+`balena/setup.sh --mqtt-tls-off <fleet>`, and set the gateway to MQTT over TCP and
+port 1883. The certificate is kept for the next time.
+
+Details: the certificate and key are in `/opt/ruuvi-home-lite/mqtt-tls`, or in
+the variables `MQTT_TLS_CERT` and `MQTT_TLS_KEY` of the balena service `nats`. The
+certificate lists an IP address as a DNS name as well, because mbed TLS before
+3.5 accepts no IP entry; certificates from most guides lack that and fail with
+the handshake error above. In a clone, run `scripts/mqtt-cert.sh mqtt-tls
+<address>`, set `MQTT_TLS=true` and `MQTT_PORT=8883` in `.env` and run `make up`.
 
 ## Retention
 
@@ -386,6 +466,7 @@ Image versions are pinned in `docker-compose.yml`; `EDGEWIT_IMAGE` and
 | `NATS_GATEWAY_PASS` | random | MQTT password of the gateway, user `gateway` |
 | `NATS_BACKEND_PASS` | random | NATS password of the backend, user `backend` |
 | `NATS_CLOUD_PASS` | random | NATS password of the Ruuvi Cloud importer, user `cloud` |
+| `MQTT_TLS`, `MQTT_PORT`, `MQTT_TLS_ADDRESS` | off, `1883` | [MQTT over TLS](#mqtt-over-tls); change them with `--mqtt-tls` and `--mqtt-tls-off` |
 | `CLOUD_SENSORS` | all | Import only these sensors: comma-separated MAC addresses |
 | `CLOUD_INTERVAL_MINUTES` | `60` | How often to look for gaps (15 to 1440) |
 | `JETSTREAM_MAX_FILE_STORE` | `200G` | Disk JetStream may use in total |

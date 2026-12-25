@@ -70,7 +70,7 @@ jobs:
       - run: npm run type-check
       - run: npm test
       - name: Shellcheck
-        run: shellcheck install.sh scripts/*.sh balena/*.sh
+        run: shellcheck install.sh scripts/*.sh balena/*.sh balena/nats/*.sh
       - name: Balena files
         run: |
           scripts/check-balena.sh
