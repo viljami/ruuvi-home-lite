@@ -51,11 +51,13 @@ If you discover a security vulnerability in Ruuvi Home Lite, please report it re
 ### Network Security
 
 - **Local network only**: designed for a trusted LAN, never internet-facing.
-- **Open ports**: MQTT 1883 for the gateway and the dashboard on `WEB_PORT` (80 by default; 80, 443 and 3000 on balena). NATS
+- **Open ports**: MQTT 1883 (8883 with TLS) for the gateway and the dashboard on `WEB_PORT` (80 by default; 80, 443 and 3000 on balena). NATS
   client and monitoring ports and Edgewit stay on the Docker network.
-- **MQTT encryption**: plain MQTT by default. The gateway supports MQTT over
-  TLS. To use it, add a `tls` block to the NATS `mqtt` listener (see the
-  comment in `deploy/nats/nats.conf`).
+- **MQTT encryption**: plain MQTT by default. The installer and the balena
+  wizard ask about MQTT over TLS, and `--mqtt-tls` switches it on later (see
+  "MQTT over TLS" in the README). It replaces plain MQTT. The private key
+  stays in `mqtt-tls/` (600), or in a service variable on balena. Change
+  `NATS_GATEWAY_PASS` after switching on if someone may have read it before.
 - **HTTPS**: optional. The installer and the balena wizard ask; with
   `WEB_HTTPS=true` the app creates a self-signed certificate (kept in its
   `web_certs` volume), serves HTTPS and sends plain HTTP to it. Your own
@@ -93,7 +95,7 @@ If you discover a security vulnerability in Ruuvi Home Lite, please report it re
 
 #### Recommended Security Measures
 
-1. **Firewall**: allow MQTT (1883) only from the gateway, and the dashboard
+1. **Firewall**: allow MQTT (1883, or 8883 with TLS) only from the gateway, and the dashboard
    (`WEB_PORT`) only from the LAN.
 2. **Log monitoring**: watch `make logs` for rejected or dropped messages.
 3. **System updates**: keep the OS, Docker and the images updated.

@@ -72,3 +72,5 @@ coverage/
 yarn.lock
 # Secrets written by scripts/setup.sh
 secrets/
+# Certificates for MQTT over TLS (install.sh --mqtt-tls, balena/setup.sh)
+mqtt-tls/

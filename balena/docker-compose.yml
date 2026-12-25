@@ -17,10 +17,13 @@ services:
     build: ./nats
     restart: always
     environment:
-      # Variables: NATS_GATEWAY_PASS, NATS_BACKEND_PASS, NATS_CLOUD_PASS
+      # Variables: NATS_GATEWAY_PASS, NATS_BACKEND_PASS, NATS_CLOUD_PASS, and
+      # for MQTT over TLS: MQTT_TLS, MQTT_TLS_CERT, MQTT_TLS_KEY (base64)
       JETSTREAM_MAX_FILE_STORE: 200G
     ports:
-      - "1883:1883" # MQTT for the Ruuvi Gateway
+      # MQTT for the Ruuvi Gateway: NATS listens on one of the two
+      - "1883:1883" # plain
+      - "8883:8883" # with MQTT_TLS=true
     volumes:
       - nats_data:/data
 

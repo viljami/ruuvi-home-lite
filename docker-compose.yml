@@ -26,17 +26,21 @@ services:
     container_name: ruuvi-nats
     # NATS refuses to start while a variable of its config is unset. An .env
     # older than NATS_CLOUD_PASS gets a random one, which lets nobody in.
+    # MQTT_TLS=true (install.sh --mqtt-tls) picks the config with MQTT over TLS.
     command:
       - /bin/sh
       - -c
       - export NATS_CLOUD_PASS="$${NATS_CLOUD_PASS:-k$$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')}";
-        exec nats-server -c /etc/nats/nats.conf
+        conf=nats.conf; [ "$$MQTT_TLS" = true ] && conf=nats-tls.conf;
+        exec nats-server -c "/etc/nats/$$conf"
     restart: unless-stopped
     env_file: .env # NATS_GATEWAY_PASS, NATS_BACKEND_PASS, NATS_CLOUD_PASS, JETSTREAM_MAX_FILE_STORE
     ports:
-      - "1883:1883" # MQTT for the Ruuvi Gateway
+      # MQTT for the Ruuvi Gateway: 1883, or 8883 with MQTT_TLS=true
+      - "${MQTT_PORT:-1883}:${MQTT_PORT:-1883}"
     volumes:
-      - ./deploy/nats/nats.conf:/etc/nats/nats.conf:ro
+      - ./deploy/nats:/etc/nats:ro
+      - ./mqtt-tls:/etc/nats-tls:ro # empty without MQTT over TLS
       - nats_data:/data
     networks: [ruuvi]
 

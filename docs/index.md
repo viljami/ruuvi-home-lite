@@ -34,7 +34,7 @@ The installer checks the system, installs Docker if you let it, creates random p
 | Setting | Value |
 | --- | --- |
 | Server | the Pi's address |
-| Port | `1883` (TCP) |
+| Port | `1883` (TCP), or `8883` with [MQTT over TLS](https://github.com/viljami/ruuvi-home-lite#mqtt-over-tls) |
 | Username | `gateway` |
 | Password | printed by the installer |
 | Data format | **Raw** (not Decoded) |

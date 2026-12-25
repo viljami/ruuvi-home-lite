@@ -2,7 +2,7 @@
 # Ruuvi Home Lite on balenaCloud, for a Raspberry Pi 5 running balenaOS.
 # Run it from a computer with the balena CLI (22 or newer):
 #
-#   balena/setup.sh [fleet]
+#   balena/setup.sh [--mqtt-tls | --mqtt-tls-off] [fleet]
 #
 # It logs in if needed, lets you pick one of your fleets or create one
 # (or uses the fleet named), offers to move a device into it, pushes this
@@ -12,7 +12,19 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-FLEET="${1:-}"
+FLEET=""
+MQTT_TLS_WANTED="" # true or false when an option asks for it
+for arg in "$@"; do
+  case "$arg" in
+  --mqtt-tls) MQTT_TLS_WANTED=true ;;
+  --mqtt-tls-off) MQTT_TLS_WANTED=false ;;
+  -*)
+    echo "Usage: balena/setup.sh [--mqtt-tls | --mqtt-tls-off] [fleet]" >&2
+    exit 1
+    ;;
+  *) FLEET="$arg" ;;
+  esac
+done
 DEVICE_TYPE=raspberrypi5
 
 say() { printf '\033[1m==> %s\033[0m\n' "$*"; }
@@ -231,6 +243,67 @@ set_pair() {
   set_missing "$3" "$4" "$first"
 }
 
+# MQTT over TLS: asked once, or changed with --mqtt-tls and --mqtt-tls-off.
+# The certificate and key are variables of nats (base64, on one line), and
+# the certificate is saved here for uploading it to the gateway.
+MQTT_CERT="" # the saved certificate, when TLS is on
+MQTT_ADDRESS=""
+mqtt_tls() {
+  local on current work
+  current="$(var nats MQTT_TLS)"
+  on="${MQTT_TLS_WANTED:-$current}"
+  if [ -z "$on" ]; then
+    echo "MQTT over TLS encrypts the gateway's password and readings on your"
+    echo "network. You upload a certificate to the gateway for it; on a running"
+    echo "device no readings arrive until you have done that. You can also switch"
+    echo "it on later: balena/setup.sh --mqtt-tls"
+    on=false
+    confirm "Use MQTT over TLS?" && on=true
+  fi
+  if [ "$on" = true ]; then
+    work="$(mktemp -d)"
+    MQTT_CERT="$(cd .. && pwd)/mqtt-tls/${FLEET//\//-}.crt"
+    if [ -n "$(var nats MQTT_TLS_KEY)" ]; then
+      var nats MQTT_TLS_CERT | openssl base64 -d -A >"$work/server.crt"
+      MQTT_ADDRESS="$(openssl x509 -in "$work/server.crt" -noout -subject | sed 's/.*CN *= *//')"
+    fi
+    if [ -z "$MQTT_ADDRESS" ] || [ "$MQTT_TLS_WANTED" = true ]; then
+      mqtt_certificate "$work"
+    fi
+    if [ -z "$MQTT_ADDRESS" ]; then
+      rm -rf "$work"
+      MQTT_CERT=""
+      echo "MQTT stays as it was. Once you know the address: balena/setup.sh --mqtt-tls" >&2
+      return 0
+    fi
+    mkdir -p "$(dirname "$MQTT_CERT")"
+    cp "$work/server.crt" "$MQTT_CERT"
+    rm -rf "$work"
+  fi
+  # Last, when the certificate is there.
+  if [ "$on" != "$current" ]; then
+    say "Setting MQTT_TLS to $on for nats"
+    set_var nats MQTT_TLS "$on"
+    CHANGED=1
+  fi
+}
+
+# Asks for the device's address (Enter keeps MQTT_ADDRESS) and makes a
+# certificate in $1 when it is a new one.
+mqtt_certificate() {
+  local address
+  read -r -p "The device's address, exactly as the gateway will have it (such as 192.168.1.10)${MQTT_ADDRESS:+ [$MQTT_ADDRESS]}: " address
+  if [ -z "$address" ] || [ "$address" = "$MQTT_ADDRESS" ]; then
+    return 0
+  fi
+  ../scripts/mqtt-cert.sh "$1" "$address" || die "could not make the certificate; MQTT is unchanged"
+  MQTT_ADDRESS="$address"
+  say "Setting the certificate for $address"
+  set_var nats MQTT_TLS_CERT "$(openssl base64 -A -in "$1/server.crt")"
+  set_var nats MQTT_TLS_KEY "$(openssl base64 -A -in "$1/server.key")"
+  CHANGED=1
+}
+
 command -v balena >/dev/null ||
   die "the balena CLI is missing: https://github.com/balena-io/balena-cli/blob/master/INSTALL.md"
 command -v openssl >/dev/null || die "openssl is missing"
@@ -287,6 +360,7 @@ if [ -z "$WEB_HTTPS" ]; then
   confirm "Serve the dashboard over HTTPS with a self-signed certificate?" && WEB_HTTPS=true
   set_missing ruuvi-app WEB_HTTPS "$WEB_HTTPS"
 fi
+mqtt_tls
 set_pair nats NATS_BACKEND_PASS ruuvi-app NATS_PASS
 set_pair nats NATS_CLOUD_PASS cloud-import NATS_PASS
 migrate_edgewit_token
@@ -313,8 +387,20 @@ cat <<TEXT
 
 Done. Once the device has downloaded the release:
   Dashboard:  $DASHBOARD
-  Gateway:    MQTT to <device address>, port 1883, user "gateway",
-              data format Raw (not Decoded: the app decodes the raw data),
+TEXT
+if [ -n "$MQTT_CERT" ]; then
+  cat <<TEXT
+  Gateway:    MQTT over SSL to $MQTT_ADDRESS (exactly this), port 8883,
+              user "gateway". Tick "Use custom SSL certificate for the
+              server" and upload this file:
+              $MQTT_CERT
+              Leave the client certificate off.
+TEXT
+else
+  echo '  Gateway:    MQTT over TCP to <device address>, port 1883, user "gateway"'
+fi
+cat <<TEXT
+              Data format Raw (not Decoded: the app decodes the raw data),
               sending interval 0
 TEXT
 if [ -n "$GATEWAY_PASS" ]; then
@@ -328,3 +414,11 @@ else
   echo "  Admin password: balena env list --fleet $FLEET --service ruuvi-app"
 fi
 echo "  The device address is in the dashboard, or: balena device list --fleet $FLEET"
+if [ -n "$MQTT_CERT" ]; then
+  cat <<TEXT
+
+Check TLS from this computer before you change the gateway (add
+MQTT_PASSWORD=<gateway password> in front to check the login too):
+  $(cd .. && pwd)/scripts/mqtt-check.sh $MQTT_ADDRESS $MQTT_CERT
+TEXT
+fi
