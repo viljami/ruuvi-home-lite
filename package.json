@@ -1,6 +1,6 @@
 {
   "name": "ruuvi-home-lite",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Ruuvi sensor dashboard on NATS JetStream and Edgewit - monorepo",
   "private": true,
   "type": "module",
