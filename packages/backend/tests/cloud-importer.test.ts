@@ -80,11 +80,13 @@ describe("CloudImporter", () => {
     expect(Math.max(...all)).toBeLessThan(NOW - 900);
     expect(report).toMatchObject({ sensors: 1, published: all.length, failed: [] });
 
+    expect(report.complete).toBe(1);
+
     // Later runs look only at recent gaps.
     w.cloud.history.mockClear();
     w.cloud.historyDays.mockClear();
     w.clock.now += 3600;
-    expect((await w.run()).published).toBe(4);
+    expect(await w.run()).toMatchObject({ published: 4, complete: 1 });
     expect(w.cloud.historyDays).not.toHaveBeenCalled();
     expect(w.cloud.history).toHaveBeenCalledOnce();
     expect(w.cloud.history.mock.calls[0]![1]).toBeGreaterThanOrEqual(NOW - 900);
@@ -170,6 +172,7 @@ describe("CloudImporter", () => {
     await w.run();
     expect(w.published).toEqual([]);
     expect(w.cloud.historyDays).toHaveBeenCalledOnce();
+    expect(await w.run()).toMatchObject({ complete: 0, noHistory: 1 });
   });
 
   it("counts readings it cannot decode", async () => {

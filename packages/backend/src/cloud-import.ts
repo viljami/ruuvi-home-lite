@@ -2,6 +2,7 @@ import { loadCloudConfig } from "./config.js";
 import { connectNats } from "./nats-connection.js";
 import { CloudImporter, type ImportReport } from "./cloud/cloud-importer.js";
 import { CloudError, RuuviCloudClient } from "./cloud/ruuvi-cloud-client.js";
+import { progressMessage, runMessages } from "./cloud/import-messages.js";
 import { FileState, MemoryState } from "./cloud/import-state.js";
 import {
   CLOUD_INBOX,
@@ -22,14 +23,10 @@ const MINUTE = 60_000;
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-function describe(report: ImportReport, dryRun: boolean): string {
-  const { sensors, requests, published, unreadable, failed } = report;
-  return (
-    `Ruuvi Cloud: ${dryRun ? "would import" : "imported"} ${published} readings ` +
-    `of ${sensors} sensors with ${requests} requests` +
-    (unreadable ? `; ${unreadable} were not readable` : "") +
-    (failed.length ? `; skipped ${failed.join(", ")}` : "")
-  );
+function log(report: ImportReport, dryRun: boolean): void {
+  for (const line of runMessages(report, dryRun)) {
+    console.log(line);
+  }
 }
 
 // Not logged in: stay up and quiet, or a restart policy would loop.
@@ -64,11 +61,12 @@ async function main(): Promise<void> {
         : (readings) => publishReadings(connection, readings),
       state: dryRun ? new MemoryState() : new FileState(config.statePath),
       pause: () => sleep(REQUEST_PAUSE_MS),
+      progress: (from, report) => console.log(progressMessage(from, report)),
     },
     config,
   );
   if (dryRun) {
-    console.log(describe(await importer.run(), true));
+    log(await importer.run(), true);
     await connection.close();
     return;
   }
@@ -76,7 +74,7 @@ async function main(): Promise<void> {
   for (;;) {
     let waitMinutes = config.intervalMinutes;
     try {
-      console.log(describe(await importer.run(), false));
+      log(await importer.run(), false);
     } catch (error) {
       const kind = error instanceof CloudError ? error.kind : null;
       if (kind === "unauthorized") {
