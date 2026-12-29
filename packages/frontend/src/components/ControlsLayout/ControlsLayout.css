@@ -1,0 +1,71 @@
+/* The footer is a row of the page's grid, not an overlay: the graph ends
+   where the footer starts. */
+.footer {
+  grid-area: footer;
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+  padding: var(--space-xs) var(--space-sm);
+  border-top: 1px solid var(--color-border-light);
+  background-color: var(--color-background);
+}
+
+.footer[hidden] {
+  display: none;
+}
+
+.footer #clear-selection-btn {
+  flex: none;
+  margin-left: 0;
+}
+
+/* One row, whatever is in it: the chips scroll sideways instead. */
+@media (max-width: 991px) {
+  .header {
+    min-width: 0;
+    min-height: 52px;
+    padding: 0 var(--space-sm);
+  }
+
+  .header-controls {
+    flex-wrap: nowrap;
+    align-items: center;
+    min-width: 0;
+  }
+
+  .metric-chips {
+    flex: 1 1 0;
+    min-width: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .metric-chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  .metric-chip {
+    flex: none;
+    min-height: var(--touch-target-size);
+    padding: 0 var(--space-md);
+    font-size: var(--font-size-sm);
+  }
+}
+
+/* Small phones: the same row, tighter. */
+@media (max-width: 389px) {
+  .header {
+    padding: 0 var(--space-xs);
+  }
+
+  .header-controls,
+  .header-buttons {
+    gap: var(--space-xs);
+  }
+
+  .header-buttons {
+    padding-right: 0;
+  }
+}

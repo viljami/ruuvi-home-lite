@@ -35,6 +35,7 @@
           -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         overflow: hidden;
         height: 100vh;
+        height: 100dvh;
         display: grid;
         grid-template-rows: auto 1fr auto;
         grid-template-areas:
@@ -55,8 +56,13 @@
           <button class="btn" data-range="month">Month</button>
           <button class="btn" data-range="year">Year</button>
         </div>
+        <select
+          id="time-range-select"
+          class="time-range-select"
+          aria-label="Time window"
+        ></select>
         <div id="metric-chips" class="metric-chips"></div>
-        <div class="header-buttons">
+        <div id="header-buttons" class="header-buttons">
           <button
             id="heating-btn"
             class="btn heating-button"
@@ -99,6 +105,8 @@
       <div class="sidebar-header"></div>
       <div id="latest-readings" class="reading-container"></div>
     </sidebar-element>
+
+    <div id="footer" class="footer" hidden></div>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -70,16 +70,3 @@
 .metric-marker[data-shape="diamond"] {
   clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
 }
-
-/* On a phone the header's buttons sit beside the chips, not on a row of their
-   own: the graph keeps the height. */
-@media (max-width: 767px) {
-  .metric-chips {
-    flex-basis: 200px;
-  }
-
-  .header-controls .header-buttons {
-    margin-right: 0;
-    align-self: flex-start;
-  }
-}

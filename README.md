@@ -420,7 +420,7 @@ format 6 copies are skipped, as Ruuvi recommends. Messages in other formats
 stay in the stream, so a later version can index them with a rebuild
 ([below](#rebuild-edgewit-from-the-stream)). A Ruuvi Air's card shows CO2
 and PM2.5, every air quality value on hover, and the air's grade when it is
-worse than good (see [Air quality](#air-quality)). Chips in the header choose what the chart draws:
+worse than good (see [Air quality](#air-quality)). Chips in the header (in a footer on phones and upright tablets) choose what the chart draws:
 temperature, humidity, and each Air value a sensor has sent. The Air values
 are drawn under the temperature lines on the same time axis, one lane per
 value with its own scale and a small marker per reading (circles for CO2,

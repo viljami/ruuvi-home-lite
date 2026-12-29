@@ -21,6 +21,7 @@ beforeAll(() => {
       lineTo: vi.fn(),
       closePath: vi.fn(),
       stroke: vi.fn(),
+      strokeRect: vi.fn(),
       translate: vi.fn(),
       scale: vi.fn(),
       rotate: vi.fn(),
