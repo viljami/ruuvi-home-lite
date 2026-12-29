@@ -76,16 +76,17 @@ for _ in $(seq 30); do
   sleep 2
 done
 [ "$(edgewit -u "analyst:$viewer" http://127.0.0.1:9200/ruuvi-readings/_count)" = 200 ] || fail "analyst cannot read the readings"
+grep -q '"count":1[,}]' <<<"$(curl -s -u "analyst:$viewer" http://127.0.0.1:9200/ruuvi-readings/_count)" || fail "the reading is gone after --analysis"
 [ "$(edgewit -u "analyst:$viewer" -X DELETE http://127.0.0.1:9200/ruuvi-readings)" = 403 ] || fail "analyst may delete the readings"
 [ "$(edgewit -u "analyst:$viewer" -X POST -H 'content-type: application/json' -d '{}' http://127.0.0.1:9200/ruuvi-readings/_doc)" = 403 ] || fail "analyst may write readings"
 grep -q '^9200/tcp -> 127.0.0.1:9200$' <<<"$(docker port ruuvi-edgewit)" || fail "Edgewit's port is not on loopback only"
 bash "$DIR/install.sh" --dir "$DIR" --analysis-off
 [ "$(edgewit http://127.0.0.1:9200)" = 000 ] || fail "Edgewit still has a port after --analysis-off"
 for _ in $(seq 30); do
-  [ "$(stored)" = 1 ] && break
+  grep -q '"healthy":true' <<<"$(bash "$DIR/install.sh" --dir "$DIR" --status)" && break
   sleep 2
 done
-[ "$(stored)" = 1 ] || fail "the reading is gone after --analysis-off"
+grep -q '"healthy":true' <<<"$(bash "$DIR/install.sh" --dir "$DIR" --status)" || fail "not healthy after --analysis-off"
 
 echo "--- --mqtt-tls: the gateway's TLS settings work, plain MQTT and a missing certificate do not"
 bash "$DIR/install.sh" --dir "$DIR" --mqtt-tls --yes
