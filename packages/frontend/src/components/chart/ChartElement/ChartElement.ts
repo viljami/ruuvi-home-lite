@@ -11,7 +11,14 @@ import type {
   AirNumber,
   SensorReading,
 } from "../../../types/index.js";
+import { BUCKET_SECONDS } from "@ruuvi-home/shared";
 import { ChartSeries, type ChartDataPoint } from "../ChartSeries.js";
+import {
+  drawLine,
+  gapSeconds,
+  splitAtGaps,
+  type LinePoint,
+} from "../LinePainter.js";
 import type { AirMetricInfo, MetricSelection } from "../ChartMetrics.js";
 import {
   AIR_STRIP_GAP,
@@ -741,6 +748,7 @@ export class ChartElement extends HTMLElement {
         right: width - padding.right,
         top: bottom - this.stripHeight(),
         bottom,
+        maxGapSeconds: gapSeconds(BUCKET_SECONDS[this.timeRange]),
         x: (timestamp) =>
           padding.left +
           ((timestamp - this.timeBounds.minX) /
@@ -958,9 +966,6 @@ export class ChartElement extends HTMLElement {
     }
   }
 
-  /**
-   * Draw temperature line for a sensor
-   */
   private drawTemperatureLine(
     points: ChartDataPoint[],
     color: string,
@@ -968,146 +973,35 @@ export class ChartElement extends HTMLElement {
     isHovered: boolean,
   ): void {
     const tempPoints = points.filter((p) => p.temperature !== undefined);
-    if (tempPoints.length === 0) return;
-
-    if (!this.ctx || !this.chartConfig.width || !this.chartConfig.height)
-      return;
-
-    const { padding } = this.chartConfig;
-    const width = this.chartConfig.width;
-    const chartWidth = width - padding.left - padding.right;
     const chartHeight = this.plotHeight();
-
-    // Safety check for invalid dimensions
-    if (chartWidth <= 0 || chartHeight <= 0) return;
-
-    const sensorMac = tempPoints[0]!.sensorMac;
-    const isActive = this.activeSensors.has(sensorMac);
-
-    // Increase opacity for active or hovered sensor
-    const effectiveOpacity = isActive || isHovered ? 1.0 : opacity;
-
-    // Adjust line widths for high-DPI displays and maintain visual hierarchy
-    const baseWidth = this.devicePixelRatio > 1 ? 0.8 : 1;
-    const lineWidth = isHovered
-      ? 3 * baseWidth
-      : isActive
-        ? 2 * baseWidth
-        : 1.5 * baseWidth;
-
-    // Apply line width to canvas context
-    this.ctx.lineWidth = lineWidth;
-
-    // Function to calculate x coordinate
-    const getX = (timestamp: number) =>
-      padding.left +
-      ((timestamp - this.timeBounds.minX) /
-        (this.timeBounds.maxX - this.timeBounds.minX)) *
-        chartWidth;
-
-    // Function to calculate y coordinate for temperature
-    const getY = (temp: number) =>
-      padding.top +
-      ((this.temperatureBounds.maxY - temp) /
-        (this.temperatureBounds.maxY - this.temperatureBounds.minY)) *
-        chartHeight;
-
-    // Draw min-max area if available and enabled
-    const hasMinMax = tempPoints.some(
-      (p) => p.temperatureMin !== undefined && p.temperatureMax !== undefined,
+    if (!this.ctx || tempPoints.length === 0 || chartHeight <= 0) return;
+    const { padding } = this.chartConfig;
+    const { minY, maxY } = this.temperatureBounds;
+    const y = (value: number) =>
+      padding.top + ((maxY - value) / (maxY - minY)) * chartHeight;
+    const isActive = this.activeSensors.has(tempPoints[0]!.sensorMac);
+    const bands = this.config.showMinMaxBands;
+    drawLine(
+      this.ctx,
+      this.runs(tempPoints, (p) => ({
+        y: y(p.temperature!),
+        ...(bands && p.temperatureMin !== undefined
+          ? { yMin: y(p.temperatureMin), yMax: y(p.temperatureMax!) }
+          : {}),
+      })),
+      {
+        color,
+        opacity: isActive || isHovered ? 1 : opacity,
+        width: isHovered || isActive ? 3 : 2,
+        dash: [],
+        band: 0.25,
+        dots: isHovered || isActive ? 4 : 0,
+      },
     );
-
-    if (hasMinMax && this.config.showMinMaxBands) {
-      // Create area between min and max
-      this.ctx?.beginPath();
-
-      // Draw forward path (max values)
-      tempPoints.forEach((point, index) => {
-        const x = getX(point.timestamp);
-        // Use max if available, otherwise fall back to the main temperature value
-        const maxTemp =
-          point.temperatureMax !== undefined
-            ? point.temperatureMax
-            : point.temperature!;
-        const y = getY(maxTemp);
-
-        if (index === 0) {
-          this.ctx?.moveTo(x, y);
-        } else {
-          this.ctx?.lineTo(x, y);
-        }
-      });
-
-      // Draw backward path (min values)
-      for (let i = tempPoints.length - 1; i >= 0; i--) {
-        const point = tempPoints[i]!;
-        const x = getX(point.timestamp);
-        // Use min if available, otherwise fall back to the main temperature value
-        const minTemp =
-          point.temperatureMin !== undefined
-            ? point.temperatureMin
-            : point.temperature!;
-        const y = getY(minTemp);
-
-        this.ctx?.lineTo(x, y);
-      }
-
-      // Close and fill the path
-      this.ctx?.closePath();
-      if (this.ctx) {
-        this.ctx.fillStyle = color;
-        this.ctx.globalAlpha = effectiveOpacity * 0.25; // Transparent fill for the area
-        this.ctx.fill();
-
-        // Reset alpha for the main line
-        this.ctx.globalAlpha = effectiveOpacity;
-      }
-    }
-
-    // Draw main line
-    if (this.ctx) {
-      this.ctx.strokeStyle = color;
-      this.ctx.globalAlpha = effectiveOpacity;
-      this.ctx.lineWidth = isHovered || isActive ? 3 : 2;
-      this.ctx.lineJoin = "round";
-      this.ctx.lineCap = "round";
-      this.ctx.setLineDash([]);
-
-      this.ctx.beginPath();
-    }
-    tempPoints.forEach((point, index) => {
-      const x = getX(point.timestamp);
-      const y = getY(point.temperature!);
-
-      if (index === 0) {
-        this.ctx?.moveTo(x, y);
-      } else {
-        this.ctx?.lineTo(x, y);
-      }
-    });
-    this.ctx.stroke();
-
-    // Draw points if hovered or active, or if a lone point has no line
-    if (isHovered || tempPoints.length === 1 || (isActive && this.ctx)) {
-      this.ctx.fillStyle = color;
-      tempPoints.forEach((point) => {
-        const x = getX(point.timestamp);
-        const y = getY(point.temperature!);
-
-        this.ctx?.beginPath();
-        this.ctx?.arc(x, y, 4, 0, 2 * Math.PI);
-        this.ctx?.fill();
-      });
-    }
-
-    if (this.ctx) {
-      this.ctx.globalAlpha = 1;
-    }
   }
 
-  /**
-   * Draw humidity line for a sensor
-   */
+  // Humidity is secondary to temperature: dashed, fainter, and on the lower
+  // two grid rows so the two overlap less.
   private drawHumidityLine(
     points: ChartDataPoint[],
     color: string,
@@ -1115,147 +1009,54 @@ export class ChartElement extends HTMLElement {
     isHovered: boolean,
   ): void {
     const humidityPoints = points.filter((p) => p.humidity !== undefined);
-    if (humidityPoints.length === 0) return;
-
-    if (!this.ctx || !this.chartConfig.width || !this.chartConfig.height)
-      return;
-
-    const { padding } = this.chartConfig;
-    const width = this.chartConfig.width;
-    const chartWidth = width - padding.left - padding.right;
     const chartHeight = this.plotHeight();
-    // Humidity's y-axis is not as tall as the temperatures - to keep them less overlapped
-    const humidityGridHeight =
-      chartHeight / this.chartConfig.gridLines.horizontal;
-    const humidityChartHeight = humidityGridHeight * 2;
-    const humidityPaddingTop =
-      padding.top +
-      humidityGridHeight * (this.chartConfig.gridLines.horizontal - 2);
-
-    const sensorMac = humidityPoints[0]!.sensorMac;
-    const isActive = this.activeSensors.has(sensorMac);
-
-    // Reduce overall opacity for humidity to make it secondary to temperature
-    // Humidity should still be visible but clearly secondary
-    const baseOpacity = 0.7; // Base multiplier for all humidity visualization
-    const effectiveOpacity =
-      isActive || isHovered ? baseOpacity : opacity * baseOpacity;
-
-    // Slightly reduce line width compared to temperature for visual hierarchy
-    // Adjust for high-DPI displays
-    const baseWidth = this.devicePixelRatio > 1 ? 0.8 : 1;
-    const lineWidth = isHovered
-      ? 2 * baseWidth
-      : isActive
-        ? 1.75 * baseWidth
-        : 1.25 * baseWidth;
-
-    // Apply line width to canvas context
-    this.ctx.lineWidth = lineWidth;
-
-    // Function to calculate x coordinate
-    const getX = (timestamp: number) =>
-      padding.left +
-      ((timestamp - this.timeBounds.minX) /
-        (this.timeBounds.maxX - this.timeBounds.minX)) *
-        chartWidth;
-
-    // Function to calculate y coordinate for humidity
-    const getY = (humidity: number) =>
-      humidityPaddingTop +
-      ((this.humidityBounds.maxY - humidity) /
-        (this.humidityBounds.maxY - this.humidityBounds.minY)) *
-        humidityChartHeight;
-
-    // Draw min-max area if available and enabled
-    const hasMinMax = humidityPoints.some(
-      (p) => p.humidityMin !== undefined && p.humidityMax !== undefined,
+    if (!this.ctx || humidityPoints.length === 0 || chartHeight <= 0) return;
+    const rows = this.chartConfig.gridLines.horizontal;
+    const rowHeight = chartHeight / rows;
+    const top = this.chartConfig.padding.top + rowHeight * (rows - 2);
+    const { minY, maxY } = this.humidityBounds;
+    const y = (value: number) =>
+      top + ((maxY - value) / (maxY - minY)) * rowHeight * 2;
+    const isActive = this.activeSensors.has(humidityPoints[0]!.sensorMac);
+    const emphasized = isHovered || isActive;
+    const bands = this.config.showMinMaxBands;
+    drawLine(
+      this.ctx,
+      this.runs(humidityPoints, (p) => ({
+        y: y(p.humidity!),
+        ...(bands && p.humidityMin !== undefined
+          ? { yMin: y(p.humidityMin), yMax: y(p.humidityMax!) }
+          : {}),
+      })),
+      {
+        color,
+        opacity: (emphasized ? 1 : opacity) * 0.42,
+        width: emphasized ? 2.5 : 1.75,
+        dash: emphasized ? [8, 4] : [6, 3],
+        band: 0.25,
+        dots: emphasized ? 3 : 0,
+        dotOpacity: 1.3,
+      },
     );
+  }
 
-    if (hasMinMax && this.config.showMinMaxBands) {
-      // Create area between min and max
-      this.ctx.beginPath();
-
-      // Draw forward path (max values)
-      humidityPoints.forEach((point, index) => {
-        const x = getX(point.timestamp);
-        // Use max if available, otherwise fall back to the main humidity value
-        const maxHumidity =
-          point.humidityMax !== undefined ? point.humidityMax : point.humidity!;
-        const y = getY(maxHumidity);
-
-        if (index === 0) {
-          this.ctx?.moveTo(x, y);
-        } else {
-          this.ctx?.lineTo(x, y);
-        }
-      });
-
-      // Draw backward path (min values)
-      for (let i = humidityPoints.length - 1; i >= 0; i--) {
-        const point = humidityPoints[i]!;
-        const x = getX(point.timestamp);
-        // Use min if available, otherwise fall back to the main humidity value
-        const minHumidity =
-          point.humidityMin !== undefined ? point.humidityMin : point.humidity!;
-        const y = getY(minHumidity);
-
-        this.ctx?.lineTo(x, y);
-      }
-
-      // Close and fill the path
-      this.ctx?.closePath();
-      if (this.ctx) {
-        this.ctx.fillStyle = color;
-        this.ctx.globalAlpha = effectiveOpacity * 0.15; // More transparent fill for humidity area
-        this.ctx.fill();
-      }
-    }
-
-    // Draw main line
-    if (this.ctx) {
-      this.ctx.strokeStyle = color;
-      this.ctx.globalAlpha = effectiveOpacity * 0.6; // More transparent for secondary priority
-      this.ctx.lineWidth = isHovered || isActive ? 2.5 : 1.75; // Thinner than temperature lines
-      this.ctx.lineJoin = "round";
-      this.ctx.lineCap = "round";
-      // More pronounced dash pattern for better visibility
-      this.ctx.setLineDash(isHovered || isActive ? [8, 4] : [6, 3]); // Larger dash pattern, especially when active
-
-      this.ctx.beginPath();
-    }
-    humidityPoints.forEach((point, index) => {
-      const x = getX(point.timestamp);
-      const y = getY(point.humidity!);
-
-      if (index === 0) {
-        this.ctx?.moveTo(x, y);
-      } else {
-        this.ctx?.lineTo(x, y);
-      }
-    });
-    this.ctx.stroke();
-
-    // Draw points if hovered or active
-    if (isHovered || (isActive && this.ctx)) {
-      // Reset line dash for points
-      this.ctx.setLineDash([]);
-      this.ctx.fillStyle = color;
-      this.ctx.globalAlpha = effectiveOpacity * 0.8; // Make points more visible than lines but still secondary
-      humidityPoints.forEach((point) => {
-        const x = getX(point.timestamp);
-        const y = getY(point.humidity!);
-
-        this.ctx?.beginPath();
-        this.ctx?.arc(x, y, 3, 0, 2 * Math.PI); // Slightly smaller points than temperature
-        this.ctx?.fill();
-      });
-    }
-
-    if (this.ctx) {
-      this.ctx.globalAlpha = 1;
-      this.ctx.setLineDash([]);
-    }
+  // A sensor's points as runs without gaps, placed on the time axis.
+  private runs(
+    points: ChartDataPoint[],
+    place: (point: ChartDataPoint) => Omit<LinePoint, "x">,
+  ): LinePoint[][] {
+    const { padding, width } = this.chartConfig;
+    const { minX, maxX } = this.timeBounds;
+    const chartWidth = width - padding.left - padding.right;
+    return splitAtGaps(points, gapSeconds(BUCKET_SECONDS[this.timeRange])).map(
+      (run) =>
+        run.map((point) => ({
+          x:
+            padding.left +
+            ((point.timestamp - minX) / (maxX - minX)) * chartWidth,
+          ...place(point),
+        })),
+    );
   }
 
   /**

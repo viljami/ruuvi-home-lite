@@ -1,0 +1,44 @@
+@import "../../styles/variables.css";
+
+.health-issue {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xxs);
+  margin-bottom: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  border-left: 3px solid var(--color-warning);
+  background-color: var(--color-background-alt);
+}
+
+.health-issue span {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-light);
+}
+
+.health-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: var(--space-xxs);
+  width: 100%;
+  margin-bottom: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  text-align: left;
+}
+
+.health-row-detail {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-light);
+}
+
+/* The header's button: only there when something needs attention. */
+.health-button {
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--color-warning);
+}
+
+.health-button[hidden] {
+  display: none;
+}

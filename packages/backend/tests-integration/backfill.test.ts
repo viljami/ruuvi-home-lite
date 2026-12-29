@@ -8,6 +8,7 @@ import { EdgewitStore } from "../src/edgewit/edgewit-store.js";
 import { READINGS_SCHEMA_VERSION } from "../src/edgewit/readings-index.js";
 import { NatsIngester } from "../src/ingest/nats-ingester.js";
 import { connectNats } from "../src/nats-connection.js";
+import { prepareReindex } from "../src/reindex.js";
 import { Backfiller } from "../src/backfill/backfiller.js";
 import {
   StreamReader,
@@ -84,6 +85,11 @@ run("background update of stored readings", () => {
     ).streams
       .delete(config.nats.stream)
       .catch(() => false);
+    // A first start: no stream yet, and nothing to rebuild from.
+    expect(await prepareReindex(connection, config.nats, store)).toMatchObject({
+      streamMessages: 0,
+      deletedConsumer: false,
+    });
     await store.ensureIndices();
     gateway = await mqtt.connectAsync(env.MQTT_URL!, {
       username: env.MQTT_USER!,

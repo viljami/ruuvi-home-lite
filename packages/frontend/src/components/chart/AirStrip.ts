@@ -1,5 +1,6 @@
 import type { ChartDataPoint } from "./ChartSeries.js";
 import type { AirMetricInfo, MarkerShape } from "./ChartMetrics.js";
+import { drawLine, splitAtGaps } from "./LinePainter.js";
 
 // The Ruuvi Air values, drawn under the temperature and humidity lines on
 // the same time axis: one lane per Air metric, each with its own scale, a
@@ -50,6 +51,8 @@ export interface AirStripArea {
   top: number;
   bottom: number;
   x: (timestamp: number) => number;
+  // Points further apart than this have missing readings between them.
+  maxGapSeconds?: number;
 }
 
 export function drawAirStrip(
@@ -123,21 +126,24 @@ function drawLaneLine(
   series: AirStripSeries,
   y: (value: number) => number,
 ): void {
-  const points = series.points.flatMap((p) => {
-    const value = p.air?.[lane.key];
-    return value === undefined ? [] : [{ x: area.x(p.timestamp), y: y(value) }];
-  });
-  if (points.length === 0) return;
-  ctx.globalAlpha = series.opacity;
-  ctx.strokeStyle = series.color;
-  ctx.fillStyle = series.color;
-  ctx.lineWidth = series.emphasized ? 2.5 : 1.5;
-  ctx.lineJoin = "round";
-  ctx.beginPath();
-  points.forEach((p, i) =>
-    i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y),
+  const runs = splitAtGaps(
+    series.points.filter((p) => p.air?.[lane.key] !== undefined),
+    area.maxGapSeconds ?? Infinity,
+  ).map((run) =>
+    run.map((p) => ({ x: area.x(p.timestamp), y: y(p.air![lane.key]!) })),
   );
-  ctx.stroke();
+  const points = runs.flat();
+  if (points.length === 0) return;
+  drawLine(ctx, runs, {
+    color: series.color,
+    opacity: series.opacity,
+    width: series.emphasized ? 2.5 : 1.5,
+    dash: [],
+    band: 0,
+    dots: 0,
+  });
+  ctx.globalAlpha = series.opacity;
+  ctx.fillStyle = series.color;
   const spacing = (area.right - area.left) / points.length;
   if (points.length === 1 || spacing >= MIN_MARKER_SPACING) {
     points.forEach((p) => drawMarker(ctx, lane.marker, p.x, p.y));

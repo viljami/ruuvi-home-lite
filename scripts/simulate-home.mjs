@@ -3,7 +3,8 @@
 // MQTT, as a real gateway would, for a handful of sensors with a past
 // (default 3 days) and then live. It has what the dashboard's analysis
 // looks for: an outdoor sensor, a sauna, a fridge, a Ruuvi Air with CO2 and
-// particles, a sensor with a low battery and one the gateway barely hears.
+// particles, a sensor with a low battery, one the gateway barely hears, one
+// that was not heard for some hours and one that has gone silent.
 //
 //   MQTT_URL=mqtt://localhost:1883 MQTT_USER=gateway MQTT_PASS=... \
 //     node scripts/simulate-home.mjs [--days 3] [--step 60] [--no-live]
@@ -54,7 +55,8 @@ const SENSORS = [
     }),
   },
   {
-    mac: "C1:00:00:00:00:03", // bedroom: humid at night
+    mac: "C1:00:00:00:00:03", // bedroom: humid at night; not heard for a while yesterday
+    quiet: [20, 16],
     values: (t) => ({
       temperature: indoor(19.8, t, 5),
       humidity: 38 + 9 * bump(hourOf(t), 2, 3) + noise(6, t),
@@ -80,6 +82,11 @@ const SENSORS = [
     rssi: -93,
     heard: 0.3,
     values: (t) => ({ temperature: indoor(12, t, 10), humidity: 60 + noise(11, t) * 2 }),
+  },
+  {
+    mac: "C1:00:00:00:00:08", // garage; went silent five hours ago
+    quiet: [5, 0],
+    values: (t) => ({ temperature: indoor(8, t, 16), humidity: 70 + noise(17, t) * 2 }),
   },
   {
     mac: "C1:00:00:00:00:07", // Ruuvi Air in the living room
@@ -153,11 +160,17 @@ const client = await mqtt.connectAsync(process.env.MQTT_URL ?? "mqtt://localhost
   clean: true,
 });
 
+const STARTED = Math.floor(Date.now() / 1000);
 const sequences = new Map();
 async function publish(sensor, t) {
   const sequence = (sequences.get(sensor.mac) ?? 0) + 1;
   sequences.set(sensor.mac, sequence);
   if (sensor.heard && (noise(20, sequence * 1000) + 1) / 2 > sensor.heard) return;
+  // `quiet`: not heard between these hours before the start of the run;
+  // until 0 means never again.
+  const hoursAgo = (STARTED - t) / 3600;
+  const [from, until] = sensor.quiet ?? [0, 0];
+  if (sensor.quiet && hoursAgo <= from && (until === 0 || hoursAgo > until)) return;
   const values = sensor.values(t);
   const data = sensor.air
     ? airAdvert(sensor, values, sequence)

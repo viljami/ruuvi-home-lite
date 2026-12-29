@@ -19,6 +19,7 @@ import { RollupKeeper } from "./rollup/rollup-keeper.js";
 import { openRebuildMarker } from "./rollup/rebuild-marker.js";
 import { prepareReindex, rebuildReason } from "./reindex.js";
 import { Backfiller } from "./backfill/backfiller.js";
+import { HealthService, sensorHealthMessage } from "./health/health-service.js";
 import { StreamReader, openBackfillState } from "./backfill/nats-backfill.js";
 import {
   READINGS_SCHEMA_VERSION,
@@ -126,6 +127,15 @@ class RuuviServer {
     serveCoverage(this.connection, store, () => ingester.caughtUp());
     // Everything in an Edgewit that was empty is written by this version.
     await backfill.start(emptyEdgewit || reason !== null);
+
+    const health = new HealthService(store, (report) =>
+      webServer.broadcast(sensorHealthMessage(report, backfill.status)),
+    );
+    webServer.addHandler("getSensorHealth", async (_request, reply) => {
+      const report = await health.current();
+      if (report) reply(sensorHealthMessage(report, backfill.status));
+    });
+    health.start();
 
     webServer.setHealthCheck(async () => {
       const edgewit = await store.isHealthy();

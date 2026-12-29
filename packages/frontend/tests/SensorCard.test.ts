@@ -632,3 +632,58 @@ describe("SensorCard", () => {
     });
   });
 });
+
+describe("SensorCard problems", () => {
+  const reading = {
+    sensorMac: "aa:bb:cc:dd:ee:ff",
+    temperature: 21,
+    humidity: 40,
+    timestamp: Math.floor(Date.now() / 1000),
+    secondsAgo: 0,
+  };
+  const card = (problems?: string[]) =>
+    new SensorCard({
+      reading,
+      sensorIndex: 0,
+      colors: ["#f00"],
+      sensorNames: new Map(),
+      isAdmin: false,
+      onHover: () => {},
+      onEditName: () => {},
+      ...(problems ? { problems } : {}),
+    });
+
+  it("stays quiet when nothing is wrong", () => {
+    expect(card().querySelector(".sensor-problem")).toBeNull();
+    expect(card([]).querySelector(".sensor-problem")).toBeNull();
+  });
+
+  it("shows a dot that says what is wrong, and removes it again", () => {
+    const element = card(["Battery low (2.18 V)", "Weak signal (-93 dBm)"]);
+    const dot = element.querySelector(".sensor-problem")!;
+    expect(dot.getAttribute("aria-label")).toBe(
+      "Battery low (2.18 V). Weak signal (-93 dBm)",
+    );
+    element.update({ problems: [] });
+    expect(element.querySelector(".sensor-problem")).toBeNull();
+  });
+
+  it("opens the sensor's page from its button without toggling the sensor", () => {
+    const onOpen = vi.fn();
+    const onClick = vi.fn();
+    const element = new SensorCard({
+      reading,
+      sensorIndex: 0,
+      colors: ["#f00"],
+      sensorNames: new Map(),
+      isAdmin: false,
+      onHover: () => {},
+      onEditName: () => {},
+      onClick,
+      onOpen,
+    });
+    element.querySelector<HTMLButtonElement>(".sensor-open")!.click();
+    expect(onOpen).toHaveBeenCalledWith("aa:bb:cc:dd:ee:ff");
+    expect(onClick).not.toHaveBeenCalled();
+  });
+});

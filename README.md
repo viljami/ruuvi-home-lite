@@ -190,6 +190,27 @@ measures: outdoor, bedroom, sauna and so on. Analyses read the tags, never
 the name: a sensor named "ulko" is offered the tag outdoor, and nothing
 compares rooms with the weather until one sensor has it.
 
+### Sensor health
+
+The dashboard checks every sensor once a minute and stays quiet while all is
+well. When something needs attention, a `⚠` with the count appears in the
+header and the sensor's card gets a dot. The button opens the health page
+(`#/health`); the same facts are on each sensor's own page.
+
+| It says | When | What to do |
+| --- | --- | --- |
+| No readings | nothing heard for 30 minutes | check the battery, or move the sensor closer |
+| Battery low | under 2.5 V (2.3 V below 0 °C, 2.0 V at -20 °C) | replace the battery soon |
+| Weak signal | under -85 dBm on average | move the sensor or the gateway |
+| Rare readings | the gateway hears under half of what the sensor sends | move the sensor or the gateway |
+
+When every sensor goes silent at once, the page says the gateway is the
+likely cause instead of blaming each sensor. The share of readings heard
+comes from the counter each Ruuvi sensor puts in its messages, over the last
+24 hours; readings fetched from Ruuvi Cloud are left out. In the graph a
+stretch without readings is drawn as a faint dotted bridge, not as a line
+that looks measured.
+
 ## Ruuvi Cloud history
 
 If your sensors also report to [Ruuvi Cloud](https://cloud.ruuvi.com/), the
