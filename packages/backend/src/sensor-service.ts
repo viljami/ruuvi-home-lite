@@ -1,4 +1,4 @@
-import type { SensorName } from "@ruuvi-home/shared";
+import { cleanTags, type SensorName } from "@ruuvi-home/shared";
 import type { SensorNameStore } from "./sensor-store.js";
 
 export interface AdminAuthResult {
@@ -11,6 +11,7 @@ export interface SensorNameOperation {
   success: boolean;
   sensorMac?: string;
   customName?: string;
+  tags?: string[];
   message?: string;
 }
 
@@ -231,6 +232,35 @@ export class SensorService {
         success: false,
         message: "Failed to delete sensor name",
       };
+    }
+  }
+
+  // Replaces the sensor's tags; an empty list removes them.
+  async setSensorTags(
+    sensorMac: string,
+    tags: unknown,
+    adminToken: string,
+  ): Promise<SensorNameOperation> {
+    if (!this.isValidAdminToken(adminToken)) {
+      return {
+        success: false,
+        message: "Admin authentication required or expired",
+      };
+    }
+    const sanitizedMac = this.sanitizeMacAddress(sensorMac);
+    if (!sanitizedMac) {
+      return { success: false, message: "Invalid MAC address format" };
+    }
+    if (!Array.isArray(tags)) {
+      return { success: false, message: "Invalid tags" };
+    }
+    const clean = cleanTags(tags);
+    try {
+      await this.names.setSensorTags(sanitizedMac, clean);
+      return { success: true, sensorMac: sanitizedMac, tags: clean };
+    } catch (error) {
+      console.error("SensorService: Error setting sensor tags:", error);
+      return { success: false, message: "Failed to set sensor tags" };
     }
   }
 

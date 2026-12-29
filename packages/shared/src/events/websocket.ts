@@ -37,7 +37,22 @@ export interface SetSensorNameMessage extends BaseMessage {
   adminToken: string;
 }
 
+export interface DeleteSensorNameMessage extends BaseMessage {
+  type: "deleteSensorName";
+  sensorMac: string;
+  adminToken: string;
+}
+
+export interface SetSensorTagsMessage extends BaseMessage {
+  type: "setSensorTags";
+  sensorMac: string;
+  tags: string[];
+  adminToken: string;
+}
+
 export type ClientMessage =
+  | SetSensorTagsMessage
+  | DeleteSensorNameMessage
   | GetDataMessage
   | GetSensorNamesMessage
   | GetLatestReadingsMessage

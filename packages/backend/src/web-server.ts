@@ -21,9 +21,6 @@ import type {
   SensorDataMessage,
   LatestReadingsMessage,
   AdminAuthResultMessage,
-  SensorNamesMessage,
-  SensorNameSetMessage,
-  SensorNameDeletedMessage,
   ErrorMessage,
 } from "@ruuvi-home/shared";
 import { pickAirQuality } from "./air-quality.js";
@@ -56,6 +53,29 @@ export type HealthCheck = () => Promise<
   { healthy: boolean } & Record<string, unknown>
 >;
 
+// The named values of a reading that are numbers.
+function pickNumbers(
+  reading: object,
+  fields: string[],
+): Record<string, number> {
+  const values = reading as Record<string, unknown>;
+  return Object.fromEntries(
+    fields.flatMap((field) => {
+      const value = values[field];
+      return typeof value === "number" && Number.isFinite(value)
+        ? [[field, value]]
+        : [];
+    }),
+  );
+}
+
+// Answers one type of WebSocket request; `reply` goes to the asking client.
+// The request is whatever the client sent: validate every field.
+export type MessageHandler = (
+  request: Record<string, unknown>,
+  reply: (message: object) => void,
+) => void | Promise<void>;
+
 interface ClientState {
   ws: WebSocket;
   timeRange: string;
@@ -68,6 +88,7 @@ export class WebServer extends EventEmitter {
   private database: ReadingStore;
   private sensorService: SensorService;
   private wss!: WebSocketServer;
+  private readonly handlers = new Map<string, MessageHandler>();
   private httpServer: any;
   // What listens on PORT: the HTTP server, or the HTTPS-or-redirect one.
   private listener: { close(): void } | null = null;
@@ -140,7 +161,7 @@ export class WebServer extends EventEmitter {
         latestThrottle: new RequestThrottle(this.config.latestMinIntervalMs),
       });
 
-      ws.on("message", (message: string) => {
+      ws.on("message", async (message: string) => {
         try {
           // Limit message size to prevent DoS
           if (message.length > 1024) {
@@ -182,20 +203,9 @@ export class WebServer extends EventEmitter {
               ?.latestThrottle.run(() => this.sendLatestReadings(ws));
           } else if (request.type === "adminAuth") {
             this.handleAdminAuth(ws, request.password);
-          } else if (request.type === "getSensorNames") {
-            this.sendSensorNames(ws);
-          } else if (request.type === "setSensorName") {
-            this.handleSetSensorName(
-              ws,
-              request.sensorMac,
-              request.customName,
-              request.adminToken,
-            );
-          } else if (request.type === "deleteSensorName") {
-            this.handleDeleteSensorName(
-              ws,
-              request.sensorMac,
-              request.adminToken,
+          } else if (this.handlers.has(request.type)) {
+            await this.handlers.get(request.type)!(request, (message) =>
+              this.sendTo(ws, message),
             );
           } else {
             console.warn("Unknown WebSocket request type:", request.type);
@@ -357,6 +367,7 @@ export class WebServer extends EventEmitter {
       humidity: humidity,
       timestamp: timestamp,
       ...pickAirQuality(data),
+      ...pickNumbers(data, ["pressure", "batteryVoltage", "rssi"]),
     };
 
     try {
@@ -451,113 +462,21 @@ export class WebServer extends EventEmitter {
     }
   }
 
-  private async sendSensorNames(ws: WebSocket): Promise<void> {
-    try {
-      const sensorNames = await this.sensorService.getSensorNames();
-
-      if (ws.readyState === WebSocket.OPEN) {
-        const response: SensorNamesMessage = {
-          type: "sensorNames",
-          data: sensorNames,
-        };
-        ws.send(JSON.stringify(response));
-      }
-    } catch (error) {
-      console.error("Error getting sensor names:", error);
-      if (ws.readyState === WebSocket.OPEN) {
-        const errorMessage: ErrorMessage = {
-          type: "error",
-          message: "Failed to retrieve sensor names",
-        };
-        ws.send(JSON.stringify(errorMessage));
-      }
-    }
+  // Lets a feature answer a message type of its own (see MessageHandler).
+  addHandler(type: string, handler: MessageHandler): void {
+    this.handlers.set(type, handler);
   }
 
-  private async handleSetSensorName(
-    ws: WebSocket,
-    sensorMac: string,
-    customName: string,
-    adminToken: string,
-  ): Promise<void> {
-    const result = await this.sensorService.setSensorName(
-      sensorMac,
-      customName,
-      adminToken,
-    );
-
+  private sendTo(ws: WebSocket, message: object): void {
     if (ws.readyState === WebSocket.OPEN) {
-      if (result.success) {
-        const response: SensorNameSetMessage = {
-          type: "sensorNameSet",
-          success: true,
-          sensorMac: result.sensorMac!,
-          customName: result.customName!,
-        };
-        ws.send(JSON.stringify(response));
-
-        // Send updated sensor names to all clients
-        this.broadcastSensorNames();
-      } else {
-        const errorMessage: ErrorMessage = {
-          type: "error",
-          message: result.message!,
-        };
-        ws.send(JSON.stringify(errorMessage));
-      }
+      ws.send(JSON.stringify(message));
     }
   }
 
-  private async handleDeleteSensorName(
-    ws: WebSocket,
-    sensorMac: string,
-    adminToken: string,
-  ): Promise<void> {
-    const result = await this.sensorService.deleteSensorName(
-      sensorMac,
-      adminToken,
-    );
-
-    if (ws.readyState === WebSocket.OPEN) {
-      if (result.success) {
-        const response: SensorNameDeletedMessage = {
-          type: "sensorNameDeleted",
-          success: true,
-          sensorMac: result.sensorMac!,
-        };
-        ws.send(JSON.stringify(response));
-
-        // Send updated sensor names to all clients
-        this.broadcastSensorNames();
-      } else {
-        const errorMessage: ErrorMessage = {
-          type: "error",
-          message: result.message!,
-        };
-        ws.send(JSON.stringify(errorMessage));
-      }
-    }
-  }
-
-  private async broadcastSensorNames(): Promise<void> {
-    try {
-      const sensorNames = await this.sensorService.getSensorNames();
-      const message: SensorNamesMessage = {
-        type: "sensorNames",
-        data: sensorNames,
-      };
-
-      this.wss.clients.forEach((client) => {
-        if (client.readyState === WebSocket.OPEN) {
-          try {
-            client.send(JSON.stringify(message));
-          } catch (error) {
-            console.error("Error broadcasting sensor names:", error);
-          }
-        }
-      });
-    } catch (error) {
-      console.error("Failed to broadcast sensor names:", error);
+  // Sends to every connected client.
+  broadcast(message: object): void {
+    for (const client of this.wss.clients) {
+      this.sendTo(client, message);
     }
   }
 

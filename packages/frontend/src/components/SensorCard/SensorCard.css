@@ -269,3 +269,42 @@ sensor-card.sensor-active.touch-active {
     color: var(--color-humidity); /* Match the regular state */
   }
 }
+
+/* ======= The button that opens the sensor's page ======= */
+.sensor-open {
+  flex-shrink: 0;
+  align-self: stretch;
+  width: 28px;
+  margin-right: calc(-1 * var(--space-xs));
+  border: none;
+  background: none;
+  color: var(--color-text-light);
+  font-size: var(--font-size-lg);
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.sensor-open:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .sensor-open:hover {
+    color: var(--color-text);
+  }
+}
+
+/* Fingers need room: a taller card and a wider button on touch screens. */
+@media (pointer: coarse) {
+  sensor-card,
+  sensor-card:has(.sensor-air) {
+    height: 44px;
+    max-height: 44px;
+  }
+
+  .sensor-open {
+    width: 44px;
+  }
+}

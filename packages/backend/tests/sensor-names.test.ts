@@ -51,4 +51,30 @@ describe("SensorNames", () => {
       "aa:00",
     ]);
   });
+
+  it("keeps tags beside the name, and each without the other", async () => {
+    const names = new SensorNames(memoryBucket(), () => 100);
+    await names.setSensorTags("aa:00", ["outdoor"]);
+    expect(await names.getSensorNames()).toEqual([
+      {
+        sensorMac: "aa:00",
+        customName: "",
+        tags: ["outdoor"],
+        createdAt: 100,
+        updatedAt: 100,
+      },
+    ]);
+    await names.setSensorName("aa:00", "Ulko");
+    expect((await names.getSensorNames())[0]).toMatchObject({
+      customName: "Ulko",
+      tags: ["outdoor"],
+    });
+    await names.deleteSensorName("aa:00");
+    expect((await names.getSensorNames())[0]).toMatchObject({
+      customName: "",
+      tags: ["outdoor"],
+    });
+    await names.setSensorTags("aa:00", []);
+    expect(await names.getSensorNames()).toEqual([]);
+  });
 });

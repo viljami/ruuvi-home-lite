@@ -9,7 +9,12 @@ import {
 } from "../sensor-store.js";
 import { EdgewitClient } from "./client.js";
 import type { CoverageRequest, SlotRange } from "../coverage.js";
-import { bulkBody, parseBulkResponse, type BulkItemResult } from "./bulk.js";
+import {
+  bulkBody,
+  parseBulkResponse,
+  type BulkAction,
+  type BulkItemResult,
+} from "./bulk.js";
 import {
   DAY,
   readingsIndexBody,
@@ -99,8 +104,10 @@ export class EdgewitStore implements ReadingStore {
   }
 
   // Writes readings; one result per reading, in order.
+  // `action` "index" writes a reading that is already stored again.
   async writeReadings(
     readings: ExtendedSensorReading[],
+    action: BulkAction = "create",
   ): Promise<BulkItemResult[]> {
     if (readings.length === 0) {
       return [];
@@ -108,7 +115,7 @@ export class EdgewitStore implements ReadingStore {
     const response = await this.client.expect(
       "POST",
       "/_bulk",
-      bulkBody(this.options.readingsIndex, readings),
+      bulkBody(this.options.readingsIndex, readings, action),
     );
     return parseBulkResponse(response.body, readings.length);
   }

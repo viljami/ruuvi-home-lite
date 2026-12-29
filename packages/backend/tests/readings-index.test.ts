@@ -35,6 +35,12 @@ describe("readings index", () => {
       vocIndex: { type: "integer" },
       noxIndex: { type: "integer" },
       calibrating: { type: "boolean" },
+      rssi: { type: "integer" },
+      gatewayMac: { type: "keyword" },
+      source: { type: "keyword" },
+      dewPoint: { type: "float" },
+      absoluteHumidity: { type: "float" },
+      airScore: { type: "float" },
     });
     expect(readingsMappingUpdate()).toEqual({
       properties: body.mappings.properties,
@@ -104,5 +110,54 @@ describe("reading documents", () => {
       calibrating: false,
     });
     expect(readingDocument(air)).not.toHaveProperty("pm1");
+  });
+
+  it("adds what is worked out from the reading", () => {
+    const doc = readingDocument({
+      ...reading,
+      temperature: 20,
+      humidity: 50,
+      co2: 600,
+      pm25: 6,
+      calibrating: false,
+    });
+    expect(doc).toMatchObject({
+      dewPoint: 9.26,
+      absoluteHumidity: 8.62,
+      airScore: 86.16,
+    });
+  });
+
+  it.each([
+    ["humidity", { humidity: null }, "dewPoint"],
+    ["humidity", { humidity: null }, "absoluteHumidity"],
+    ["CO2", { co2: null, pm25: 5 }, "airScore"],
+    ["PM2.5", { co2: 500 }, "airScore"],
+    [
+      "a finished calibration",
+      { co2: 500, pm25: 5, calibrating: true },
+      "airScore",
+    ],
+  ])("without %s there is no %s", (_name, values, field) => {
+    expect(readingDocument({ ...reading, ...values })).not.toHaveProperty(
+      field,
+    );
+  });
+
+  it("keeps where a reading came from", () => {
+    const doc = readingDocument({
+      ...reading,
+      rssi: -71,
+      gatewayMac: "a1:b2:c3:d4:e5:f6",
+      source: "gateway",
+    });
+    expect(doc).toMatchObject({
+      rssi: -71,
+      gatewayMac: "a1:b2:c3:d4:e5:f6",
+      source: "gateway",
+    });
+    expect(
+      readingDocument({ ...reading, rssi: null, gatewayMac: null }),
+    ).not.toHaveProperty("rssi");
   });
 });

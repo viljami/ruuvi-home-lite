@@ -26,6 +26,7 @@ export interface SensorNameStore {
   getSensorNames(): Promise<SensorName[]>;
   setSensorName(sensorMac: string, customName: string): Promise<void>;
   deleteSensorName(sensorMac: string): Promise<void>;
+  setSensorTags(sensorMac: string, tags: string[]): Promise<void>;
 }
 
 export const TIME_RANGE_HOURS: Record<TimeRange, number> = {

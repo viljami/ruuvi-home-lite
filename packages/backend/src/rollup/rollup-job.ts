@@ -25,13 +25,34 @@ export const ROLLUP_DELAY_SECONDS = 6 * HOUR;
 
 const SCHEDULE_MINUTES = 1;
 
+export type RollupKind = "min" | "max" | "avg";
+
+// What an hourly summary keeps of each field. The bucket queries
+// (edgewit/queries.ts) may ask the rollup index for these and nothing else.
+export function rollupMetrics(): { field: string; kinds: RollupKind[] }[] {
+  const all: RollupKind[] = ["min", "max", "avg"];
+  const peaks = new Set<string>(["co2", "pm25"]);
+  return [
+    { field: "temperature", kinds: all },
+    { field: "humidity", kinds: all },
+    ...AIR_QUALITY_NUMBERS.map((field) => ({
+      field: field as string,
+      kinds: (peaks.has(field) ? ["avg", "max"] : ["avg"]) as RollupKind[],
+    })),
+    { field: "airScore", kinds: ["avg", "min"] },
+    { field: "batteryVoltage", kinds: ["avg"] },
+    { field: "rssi", kinds: ["avg"] },
+    { field: "dewPoint", kinds: ["avg"] },
+    { field: "absoluteHumidity", kinds: ["avg"] },
+  ];
+}
+
 export function rollupJobBody(
   sourceIndex: string,
   targetIndex: string,
   nowSeconds: number,
   delaySeconds: number = ROLLUP_DELAY_SECONDS,
 ): Record<string, unknown> {
-  const stats = ["min", "max", "avg"].map((m) => ({ [m]: {} }));
   return {
     rollup: {
       enabled: true,
@@ -54,26 +75,29 @@ export function rollupJobBody(
         { date_histogram: { source_field: "timestamp", fixed_interval: "1h" } },
         { terms: { source_field: "sensorMac" } },
       ],
-      metrics: [
-        { source_field: "temperature", metrics: stats },
-        { source_field: "humidity", metrics: stats },
-        ...AIR_QUALITY_NUMBERS.map((field) => ({
-          source_field: field,
-          metrics: [{ avg: {} }],
-        })),
-      ],
+      metrics: rollupMetrics().map(({ field, kinds }) => ({
+        source_field: field,
+        metrics: kinds.map((kind) => ({ [kind]: {} })),
+      })),
     },
   };
 }
 
-// Whether a job (`GET _plugins/_rollup/jobs/{id}`) rolls up every field
-// that rollupJobBody asks for. A job from before the Ruuvi Air values
-// does not, and a search for them on its index would fail.
+// Whether a job (`GET _plugins/_rollup/jobs/{id}`) keeps every metric that
+// rollupJobBody asks for. A job from an earlier version does not, and a
+// search for a metric it lacks would fail on its index.
 export function rollsUpAllFields(job: any): boolean {
-  const fields = new Set(
-    (job?.rollup?.metrics ?? []).map((m: any) => m?.source_field),
+  const kept = new Set<string>();
+  for (const metric of job?.rollup?.metrics ?? []) {
+    for (const kind of metric?.metrics ?? []) {
+      for (const name of Object.keys(kind ?? {})) {
+        kept.add(`${metric?.source_field}.${name}`);
+      }
+    }
+  }
+  return rollupMetrics().every(({ field, kinds }) =>
+    kinds.every((kind) => kept.has(`${field}.${kind}`)),
   );
-  return AIR_QUALITY_NUMBERS.every((field) => fields.has(field));
 }
 
 export interface RollupState {

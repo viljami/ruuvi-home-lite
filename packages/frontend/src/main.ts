@@ -12,6 +12,12 @@ import { ThemeService } from "./services/ThemeService.js";
 import { MetricChips } from "./components/MetricChips/MetricChips.js";
 import { MetricSelection } from "./components/chart/ChartMetrics.js";
 
+import {
+  renderSensorPage,
+  sensorPageTitle,
+} from "./components/SensorPage/SensorPage.js";
+import { Pages, type PageView } from "./utils/Pages.js";
+
 import type {
   ServerMessage,
   SensorReadingWithAge,
@@ -35,6 +41,8 @@ class RuuviApp {
     SensorReadingWithAge & { receivedAt: number }
   >();
   private sensorNames = new Map<string, string>();
+  private sensorTags = new Map<string, string[]>();
+  private readonly pages = new Pages();
   private colors = [
     "#4a9eff", // bright blue
     "#ff6b6b", // coral red
@@ -85,6 +93,11 @@ class RuuviApp {
     if (this.chartElement) {
       this.chartElement.setStatus("connecting");
     }
+
+    this.pages.register("sensor", (mac) =>
+      mac ? this.sensorPage(mac.toLowerCase()) : null,
+    );
+    this.pages.start();
 
     // Then connect to WebSocket and set up viewport listeners
     this.initializeWebSocket();
@@ -190,6 +203,7 @@ class RuuviApp {
       });
     });
     this.renderLatestReadings();
+    this.pages.refresh();
   }
 
   private handleBucketUpdate(message: BucketUpdateMessage): void {
@@ -231,6 +245,7 @@ class RuuviApp {
       this.adminToken = message.token || null;
       this.updateAdminUI();
       this.renderLatestReadings();
+      this.pages.refresh();
     } else {
       alert(message.message || "Authentication failed");
     }
@@ -239,11 +254,37 @@ class RuuviApp {
   private handleSensorNames(message: SensorNamesMessage): void {
     this.sensorNames.clear();
 
-    message.data.forEach(({ sensorMac, customName }) => {
-      this.sensorNames.set(sensorMac.toLowerCase(), customName || sensorMac);
+    this.sensorTags.clear();
+
+    message.data.forEach(({ sensorMac, customName, tags }) => {
+      const mac = sensorMac.toLowerCase();
+      // A sensor with only tags has an empty name.
+      if (customName) this.sensorNames.set(mac, customName);
+      if (tags?.length) this.sensorTags.set(mac, tags);
     });
 
     this.renderLatestReadings();
+    this.pages.refresh();
+  }
+
+  private sensorPage(sensorMac: string): PageView {
+    const admin = { sensorMac, adminToken: this.adminToken ?? "" };
+    const model = {
+      sensorMac,
+      name: this.sensorNames.get(sensorMac) ?? null,
+      tags: this.sensorTags.get(sensorMac) ?? [],
+      reading: this.latestReadings.get(sensorMac) ?? null,
+      isAdmin: this.isAdmin,
+      onRename: (customName: string) =>
+        this.wsManager.send(
+          customName
+            ? { type: "setSensorName", customName, ...admin }
+            : { type: "deleteSensorName", ...admin },
+        ),
+      onTags: (tags: string[]) =>
+        this.wsManager.send({ type: "setSensorTags", tags, ...admin }),
+    };
+    return { title: sensorPageTitle(model), content: renderSensorPage(model) };
   }
 
   private updateAdminUI(): void {
@@ -357,24 +398,7 @@ class RuuviApp {
     this.adminToken = null;
     this.updateAdminUI();
     this.renderLatestReadings();
-  }
-
-  private editSensorName(sensorMac: string): void {
-    const currentName =
-      this.sensorNames.get(sensorMac) || sensorMac.slice(-8).toUpperCase();
-    const newName = prompt(
-      `Enter name for sensor ${sensorMac.slice(-8).toUpperCase()}:`,
-      currentName,
-    );
-
-    if (newName && newName.trim() !== currentName) {
-      this.wsManager.send({
-        type: "setSensorName",
-        sensorMac: sensorMac,
-        customName: newName.trim(),
-        adminToken: this.adminToken!,
-      });
-    }
+    this.pages.refresh();
   }
 
   private updateSensorCard(sensorMac: string): void {
@@ -450,9 +474,9 @@ class RuuviApp {
             this.updateActiveSensorCards();
           }
         },
-        onEditName: (sensorMac) => {
-          this.editSensorName(sensorMac);
-        },
+        // The name and tags are edited on the sensor's page.
+        onEditName: (sensorMac) => this.pages.open("sensor", sensorMac),
+        onOpen: (sensorMac) => this.pages.open("sensor", sensorMac),
       });
 
       this.sensorCards.set(reading.sensorMac, sensorCard);

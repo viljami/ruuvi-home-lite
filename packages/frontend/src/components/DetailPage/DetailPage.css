@@ -1,0 +1,163 @@
+@import "../../styles/variables.css";
+
+/* Phone first: the page covers the dashboard. */
+detail-page {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-index-modal);
+  display: flex;
+  background-color: var(--color-background);
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+detail-page[hidden] {
+  display: none;
+}
+
+.detail-panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+  background-color: var(--color-background);
+}
+
+.detail-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  flex-shrink: 0;
+  min-height: 52px;
+  padding: 0 var(--space-sm);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.detail-back {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border: none;
+  border-radius: var(--border-radius-sm);
+  background: none;
+  color: var(--color-text);
+  font-size: 28px;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.detail-back:focus-visible {
+  outline: 2px solid var(--color-primary);
+}
+
+.detail-title {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detail-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: var(--space-md);
+}
+
+/* What the pages are made of */
+.detail-section {
+  margin-bottom: var(--space-lg);
+}
+
+.detail-section > h2 {
+  margin: 0 0 var(--space-sm);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  color: var(--color-text-light);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.detail-rows {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--space-xs) var(--space-md);
+  margin: 0;
+}
+
+.detail-rows dt {
+  color: var(--color-text-light);
+}
+
+.detail-rows dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.detail-note {
+  margin: var(--space-sm) 0 0;
+  font-size: var(--font-size-sm);
+  color: var(--color-text-light);
+}
+
+.detail-button,
+.detail-input {
+  min-height: 44px;
+  padding: 0 var(--space-md);
+  border: 1px solid var(--color-border);
+  border-radius: var(--border-radius-sm);
+  background-color: var(--color-background-alt);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.detail-button {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.detail-button[aria-pressed="true"] {
+  border-color: var(--color-primary);
+  background-color: var(--color-primary-light);
+}
+
+.detail-button:focus-visible,
+.detail-input:focus-visible {
+  outline: 2px solid var(--color-primary);
+}
+
+.detail-form {
+  display: flex;
+  gap: var(--space-sm);
+}
+
+.detail-form .detail-input {
+  flex: 1;
+  min-width: 0;
+  /* 16px keeps iOS from zooming into the field */
+  font-size: 16px;
+}
+
+.detail-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+/* Wide screens: a panel on the right, the dashboard still in view. */
+@media (min-width: 768px) {
+  detail-page {
+    justify-content: flex-end;
+    background-color: rgba(0, 0, 0, 0.4);
+  }
+
+  .detail-panel {
+    width: 420px;
+    border-left: 1px solid var(--color-border);
+  }
+}

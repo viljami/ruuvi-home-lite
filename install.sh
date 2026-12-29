@@ -487,6 +487,23 @@ once the dashboard shows your history, free the space with:
 NOTE
 }
 
+# After an update that keeps more of each reading, the app writes the stored
+# readings again in the background. Says so, with how much there is to do.
+backfill_note() {
+  local status left
+  status="$(health)" || return 0
+  grep -q '"backfill":{"state":"running"' <<<"$status" || return 0
+  left="$(sed -n 's/.*"backfill":{"state":"running","done":\([0-9]*\),"target":\([0-9]*\).*/\1 \2/p' <<<"$status")"
+  cat <<NOTE
+This version keeps more of each reading, so the stored readings are being
+updated in the background${left:+ (message ${left% *} of ${left#* })}. With years of history this
+can take hours. Nothing is deleted and the dashboard, the gateway and a
+Ruuvi Cloud import keep working meanwhile; the new values appear in older
+history when it is done. --status shows the progress.
+
+NOTE
+}
+
 require_install() {
   [ -f "$DIR/docker-compose.yml" ] || die "No install in $DIR."
 }
@@ -503,6 +520,7 @@ do_install() {
   wait_healthy
   summary
   old_edgewit_note
+  backfill_note
 }
 
 do_status() {
@@ -510,6 +528,7 @@ do_status() {
   compose ps
   health || echo "The app does not answer on port $(web_port)."
   echo
+  backfill_note
   if cloud_enabled; then
     echo "Ruuvi Cloud import, the newest messages:"
     compose logs --no-log-prefix --tail=3 cloud-import

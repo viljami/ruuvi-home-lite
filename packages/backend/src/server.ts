@@ -2,6 +2,7 @@ import type { ExtendedSensorReading } from "@ruuvi-home/shared";
 import type { NatsConnection } from "@nats-io/transport-node";
 import { WebServer } from "./web-server.js";
 import { SensorService } from "./sensor-service.js";
+import { registerSensorMessages } from "./sensor-messages.js";
 import {
   loadPipelineConfig,
   loadWebConfig,
@@ -17,6 +18,12 @@ import { BucketPublisher } from "./bucket-publisher.js";
 import { RollupKeeper } from "./rollup/rollup-keeper.js";
 import { openRebuildMarker } from "./rollup/rebuild-marker.js";
 import { prepareReindex, rebuildReason } from "./reindex.js";
+import { Backfiller } from "./backfill/backfiller.js";
+import { StreamReader, openBackfillState } from "./backfill/nats-backfill.js";
+import {
+  READINGS_SCHEMA_VERSION,
+  retentionStart,
+} from "./edgewit/readings-index.js";
 
 // Ruuvi Gateway --MQTT--> NATS (JetStream stream) --> ingester --> Edgewit
 // (every reading, expired by retention, and an hourly rollup job) -->
@@ -31,6 +38,7 @@ class RuuviServer {
   private connection: NatsConnection | null = null;
   private ingester: NatsIngester | null = null;
   private webServer: WebServer | null = null;
+  private backfill: Backfiller | null = null;
   private isShuttingDown: boolean = false;
 
   constructor() {
@@ -74,20 +82,33 @@ class RuuviServer {
 
     const names = await openSensorNames(this.connection, config.nats.namesBucket);
 
-    const webServer = new WebServer(
-      store,
-      new SensorService(names),
-      loadWebConfig(),
-    );
+    const sensorService = new SensorService(names);
+    const webServer = new WebServer(store, sensorService, loadWebConfig());
     this.webServer = webServer;
+    registerSensorMessages(webServer, sensorService);
     const buckets = new BucketPublisher(store, webServer);
     buckets.start();
     const ingester = new NatsIngester(this.connection, config, store);
-    const rollups = new RollupKeeper(
+    const backfill = new Backfiller(
+      new StreamReader(this.connection, config.nats.stream),
       store,
-      () => ingester.caughtUp(),
-      { marker: await openRebuildMarker(this.connection) },
+      await openBackfillState(this.connection),
+      {
+        version: READINGS_SCHEMA_VERSION,
+        oldestKept: () =>
+          retentionStart(
+            Math.floor(Date.now() / 1000),
+            config.edgewit.retentionDays,
+          ),
+        idle: () => ingester.caughtUp(),
+        onDone: () => rollups.requestRebuild(),
+      },
     );
+    this.backfill = backfill;
+    const rollups = new RollupKeeper(store, () => ingester.caughtUp(), {
+      marker: await openRebuildMarker(this.connection),
+      hold: () => backfill.status.state === "running",
+    });
     // Learns how far the rollups reach before anything is stored, so late
     // readings in the backlog are noticed.
     await rollups.check();
@@ -103,6 +124,8 @@ class RuuviServer {
     await this.retryUntilReady("JetStream", () => ingester.start());
     this.ingester = ingester;
     serveCoverage(this.connection, store, () => ingester.caughtUp());
+    // Everything in an Edgewit that was empty is written by this version.
+    await backfill.start(emptyEdgewit || reason !== null);
 
     webServer.setHealthCheck(async () => {
       const edgewit = await store.isHealthy();
@@ -113,6 +136,7 @@ class RuuviServer {
         nats,
         ingest: ingester.stats,
         rollups: rollups.status,
+        backfill: backfill.status,
       };
     });
   }
@@ -175,7 +199,7 @@ class RuuviServer {
     // Finish the batch in hand, then close NATS; unacked messages are
     // redelivered on the next start.
     setTimeout(() => process.exit(exitCode), 10_000).unref();
-    void (this.ingester?.stop() ?? Promise.resolve())
+    void Promise.all([this.ingester?.stop(), this.backfill?.stop()])
       .then(() => this.connection?.drain())
       .catch((error) => console.error("Error closing NATS:", error))
       .finally(() => {

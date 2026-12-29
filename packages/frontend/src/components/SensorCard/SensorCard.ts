@@ -19,6 +19,8 @@ export interface SensorCardConfig {
   onHover: (sensorMac: string | null) => void;
   onEditName: (sensorMac: string) => void;
   onClick?: (sensorMac: string) => void;
+  // Opens the sensor's own page; the card then shows a button for it.
+  onOpen?: (sensorMac: string) => void;
 }
 
 // True on devices with a mouse or trackpad. Environments without
@@ -131,6 +133,9 @@ export class SensorCard extends HTMLElement {
       this.leftContainer.appendChild(this.ageElement);
 
       this.appendChild(this.leftContainer);
+      if (this.config.onOpen) {
+        this.appendChild(this.openButton());
+      }
 
       // Set up admin event handler if needed
       if (this.config.isAdmin && this.macElement) {
@@ -216,6 +221,19 @@ export class SensorCard extends HTMLElement {
         delete this.airElement.dataset.co2;
       }
     }
+  }
+
+  private openButton(): HTMLButtonElement {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "sensor-open";
+    button.textContent = "›";
+    button.setAttribute("aria-label", `Details of ${this.displayName}`);
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      this.config.onOpen?.(this.config.reading.sensorMac);
+    });
+    return button;
   }
 
   private handleClick = (e: MouseEvent): void => {

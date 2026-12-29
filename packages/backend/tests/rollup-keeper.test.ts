@@ -212,4 +212,28 @@ describe("RollupKeeper", () => {
     expect(store.createRollupJob).toHaveBeenCalledOnce();
     error.mockRestore();
   });
+
+  it("waits for the update of older readings before rebuilding for new values", async () => {
+    const store = fakeStore({ exists: true, watermark: 7200, current: false });
+    let hold = true;
+    const rollups = keeper(store, () => true, { hold: () => hold });
+    await rollups.check();
+    expect(store.deleteRollups).not.toHaveBeenCalled();
+    hold = false;
+    await rollups.check();
+    expect(store.deleteRollups).toHaveBeenCalledOnce();
+  });
+
+  it("rebuilds at the next check when asked to", async () => {
+    const store = fakeStore({ exists: true, watermark: 7200 });
+    const rollups = keeper(store, () => true, {
+      quietMs: 10 * MINUTE,
+      rebuildIntervalMs: 60 * MINUTE,
+    });
+    await rollups.check();
+    rollups.requestRebuild();
+    await rollups.check();
+    expect(store.deleteRollups).toHaveBeenCalledOnce();
+    expect(store.createRollupJob).toHaveBeenCalledOnce();
+  });
 });

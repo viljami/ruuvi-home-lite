@@ -40,17 +40,42 @@ export class SensorNames implements SensorNameStore {
     return names.sort((a, b) => a.sensorMac.localeCompare(b.sensorMac));
   }
 
-  // Keeps createdAt from the first time a name was set.
+  // Keeps createdAt from the first time a name was set, and the tags.
   async setSensorName(sensorMac: string, customName: string): Promise<void> {
-    const key = nameKey(sensorMac);
-    const now = this.now();
-    const createdAt = (await this.read(key))?.createdAt ?? now;
-    const name: SensorName = { sensorMac, customName, createdAt, updatedAt: now };
-    await this.bucket.put(key, JSON.stringify(name));
+    await this.change(sensorMac, { customName });
   }
 
+  // Forgets the name; a sensor with tags keeps its record for them.
   async deleteSensorName(sensorMac: string): Promise<void> {
-    await this.bucket.delete(nameKey(sensorMac));
+    await this.change(sensorMac, { customName: "" });
+  }
+
+  async setSensorTags(sensorMac: string, tags: string[]): Promise<void> {
+    await this.change(sensorMac, { tags });
+  }
+
+  // A record with neither a name nor tags is deleted.
+  private async change(
+    sensorMac: string,
+    changes: Partial<Pick<SensorName, "customName" | "tags">>,
+  ): Promise<void> {
+    const key = nameKey(sensorMac);
+    const now = this.now();
+    const before = await this.read(key);
+    const customName = changes.customName ?? before?.customName ?? "";
+    const tags = changes.tags ?? before?.tags ?? [];
+    if (customName === "" && tags.length === 0) {
+      await this.bucket.delete(key);
+      return;
+    }
+    const name: SensorName = {
+      sensorMac,
+      customName,
+      ...(tags.length > 0 ? { tags } : {}),
+      createdAt: before?.createdAt ?? now,
+      updatedAt: now,
+    };
+    await this.bucket.put(key, JSON.stringify(name));
   }
 
   private async read(key: string): Promise<SensorName | null> {

@@ -1,6 +1,7 @@
 import {
   AIR_QUALITY_NUMBERS,
   type AirAverages,
+  type BucketStats,
   type TimeRange,
 } from "@ruuvi-home/shared";
 import {
@@ -81,6 +82,12 @@ export function aggregatedQuery(
               ...Object.fromEntries(
                 AIR_QUALITY_NUMBERS.map((f) => [`air_${f}`, stat("avg", f)]),
               ),
+              ...Object.fromEntries(
+                BUCKET_STATS.map(([name, kind, field]) => [
+                  `stat_${name}`,
+                  stat(kind, field),
+                ]),
+              ),
             },
           },
         },
@@ -106,6 +113,7 @@ export function parseAggregated(body: any): AggregatedDataRow[] {
         minHumidity: roundOrNull(bucket.minHumidity?.value),
         maxHumidity: roundOrNull(bucket.maxHumidity?.value),
         ...airAverages(bucket),
+        ...bucketStats(bucket),
         dataPoints: bucket.doc_count,
       });
     }
@@ -114,6 +122,30 @@ export function parseAggregated(body: any): AggregatedDataRow[] {
     (a, b) =>
       a.timestamp - b.timestamp || a.sensorMac.localeCompare(b.sensorMac),
   );
+}
+
+// More of each bucket: [name in BucketStats, aggregation, field]. Every one
+// is a metric the hourly summaries keep (rollup/rollup-job.ts).
+const BUCKET_STATS: readonly [keyof BucketStats, string, string][] = [
+  ["airScore", "avg", "airScore"],
+  ["airScoreMin", "min", "airScore"],
+  ["co2Max", "max", "co2"],
+  ["pm25Max", "max", "pm25"],
+  ["battery", "avg", "batteryVoltage"],
+  ["rssi", "avg", "rssi"],
+  ["dewPoint", "avg", "dewPoint"],
+  ["absoluteHumidity", "avg", "absoluteHumidity"],
+];
+
+function bucketStats(bucket: any): { stats?: BucketStats } {
+  const stats: BucketStats = {};
+  for (const [name] of BUCKET_STATS) {
+    const value = bucket[`stat_${name}`]?.value;
+    if (typeof value === "number" && Number.isFinite(value)) {
+      stats[name] = round2(value);
+    }
+  }
+  return Object.keys(stats).length > 0 ? { stats } : {};
 }
 
 // The bucket's Air averages, only when it has any: a RuuviTag's bucket
@@ -171,8 +203,38 @@ function combine(
     minHumidity: pick(a.minHumidity, b.minHumidity, Math.min),
     maxHumidity: pick(a.maxHumidity, b.maxHumidity, Math.max),
     ...combineAir(a.air, b.air, weighted),
+    ...combineStats(a.stats, b.stats, weighted),
     dataPoints: n,
   };
+}
+
+// Peaks stay peaks; the averages are weighted by each part's readings,
+// which is close enough where only some of them carried the value.
+function combineStats(
+  a: BucketStats | undefined,
+  b: BucketStats | undefined,
+  weighted: (x: number | null, y: number | null) => number | null,
+): { stats?: BucketStats } {
+  if (!a && !b) {
+    return {};
+  }
+  const stats: BucketStats = {};
+  for (const [name, kind] of BUCKET_STATS) {
+    const x = a?.[name] ?? null;
+    const y = b?.[name] ?? null;
+    const value =
+      x === null || y === null
+        ? (x ?? y)
+        : kind === "min"
+          ? Math.min(x, y)
+          : kind === "max"
+            ? Math.max(x, y)
+            : weighted(x, y);
+    if (value !== null) {
+      stats[name] = value;
+    }
+  }
+  return { stats };
 }
 
 function combineAir(
@@ -353,6 +415,9 @@ export function parseNewestReading(
     accelerationY: numberOrNull(source.accelerationY),
     accelerationZ: numberOrNull(source.accelerationZ),
     ...airFields(source),
+    // Only readings stored since these were kept have them.
+    ...(typeof source.rssi === "number" ? { rssi: source.rssi } : {}),
+    ...(typeof source.source === "string" ? { source: source.source } : {}),
     secondsAgo: nowSeconds - source.timestamp,
   };
 }

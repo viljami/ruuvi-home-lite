@@ -132,6 +132,31 @@ describe("parseAggregated", () => {
     ]);
   });
 
+  it("asks for and returns the values behind grades and sensor health", () => {
+    const aggs: any = (aggregatedQuery("week", 0) as any).aggs.sensors.aggs
+      .buckets.aggs;
+    expect(aggs).toMatchObject({
+      stat_airScore: { avg: { field: "airScore" } },
+      stat_airScoreMin: { min: { field: "airScore" } },
+      stat_co2Max: { max: { field: "co2" } },
+      stat_pm25Max: { max: { field: "pm25" } },
+      stat_battery: { avg: { field: "batteryVoltage" } },
+      stat_rssi: { avg: { field: "rssi" } },
+    });
+    const withStats = structuredClone(body) as any;
+    Object.assign(
+      withStats.aggregations.sensors.buckets[0].buckets.buckets[0],
+      {
+        stat_battery: { value: 2876.4567 },
+        stat_rssi: { value: -81.5 },
+        stat_co2Max: { value: null },
+      },
+    );
+    const rows = parseAggregated(withStats);
+    expect(rows[1]!.stats).toEqual({ battery: 2876.46, rssi: -81.5 });
+    expect(rows[0]).not.toHaveProperty("stats");
+  });
+
   it("adds a Ruuvi Air's averages, leaving out values it did not send", () => {
     const air = {
       aggregations: {
@@ -360,6 +385,25 @@ describe("mergeRows", () => {
       row("bb", 0, 5, 5, 5, 1),
       row("aa", 3600, 22, 22, 22, 2, 50),
     ]);
+  });
+
+  it("keeps the peaks of a split bucket and weights its other values", () => {
+    const [merged] = mergeRows([
+      {
+        ...row("aa", 0, 20, 19, 21, 3),
+        stats: { co2Max: 900, airScoreMin: 70, battery: 2900, rssi: -80 },
+      },
+      {
+        ...row("aa", 0, 20, 19, 21, 1),
+        stats: { co2Max: 1200, airScoreMin: 55, battery: 2800 },
+      },
+    ]);
+    expect(merged!.stats).toEqual({
+      co2Max: 1200,
+      airScoreMin: 55,
+      battery: 2875,
+      rssi: -80,
+    });
   });
 
   it("weights the Air averages of a split bucket like the others", () => {

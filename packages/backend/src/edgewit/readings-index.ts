@@ -1,4 +1,9 @@
-import type { ExtendedSensorReading } from "@ruuvi-home/shared";
+import {
+  absoluteHumidity,
+  airQualityScore,
+  dewPoint,
+  type ExtendedSensorReading,
+} from "@ruuvi-home/shared";
 
 // Every reading lives in one Edgewit index. Its `index.data.retention`
 // setting (days, from Amazon OpenSearch Serverless; ADR 0012 in Edgewit)
@@ -6,6 +11,12 @@ import type { ExtendedSensorReading } from "@ruuvi-home/shared";
 // `timestamp`, dropping whole segments as they expire.
 
 export const DEFAULT_READINGS_INDEX = "ruuvi-readings";
+
+// Goes up when readingDocument gives a reading more fields. An index filled
+// by an earlier version is brought up to date in the background
+// (backfill/), without deleting anything.
+//   2: rssi, gatewayMac, source, dewPoint, absoluteHumidity, airScore
+export const READINGS_SCHEMA_VERSION = 2;
 export const DAY = 86_400;
 
 const FLOAT_FIELDS = [
@@ -20,6 +31,10 @@ const FLOAT_FIELDS = [
   "pm4",
   "pm10",
   "luminosity",
+  // Worked out from the reading when it is stored (DERIVED below).
+  "dewPoint",
+  "absoluteHumidity",
+  "airScore",
 ] as const;
 const INTEGER_FIELDS = [
   "batteryVoltage",
@@ -29,7 +44,9 @@ const INTEGER_FIELDS = [
   "co2",
   "vocIndex",
   "noxIndex",
+  "rssi",
 ] as const;
+const KEYWORD_FIELDS = ["gatewayMac", "source"] as const;
 const BOOLEAN_FIELDS = ["calibrating"] as const;
 
 export const READINGS_MAPPINGS = {
@@ -40,6 +57,7 @@ export const READINGS_MAPPINGS = {
     ...Object.fromEntries(FLOAT_FIELDS.map((f) => [f, { type: "float" }])),
     ...Object.fromEntries(INTEGER_FIELDS.map((f) => [f, { type: "integer" }])),
     ...Object.fromEntries(BOOLEAN_FIELDS.map((f) => [f, { type: "boolean" }])),
+    ...Object.fromEntries(KEYWORD_FIELDS.map((f) => [f, { type: "keyword" }])),
   },
 };
 
@@ -78,6 +96,25 @@ export function readingId(reading: ExtendedSensorReading): string {
   return `${reading.sensorMac}-${reading.timestamp}-${sequence}`;
 }
 
+// Values the index keeps beside what the sensor sent, so searches,
+// summaries and detectors can use them. The air quality score is left out
+// while a Ruuvi Air calibrates: its CO2 is not to be trusted then.
+export function derivedValues(
+  reading: ExtendedSensorReading,
+): Record<"dewPoint" | "absoluteHumidity" | "airScore", number | null> {
+  const { temperature, humidity } = reading;
+  const hasHumidity = typeof humidity === "number";
+  return {
+    dewPoint: hasHumidity ? dewPoint(temperature, humidity) : null,
+    absoluteHumidity: hasHumidity
+      ? absoluteHumidity(temperature, humidity)
+      : null,
+    airScore: reading.calibrating
+      ? null
+      : airQualityScore(reading.co2, reading.pm25),
+  };
+}
+
 export function readingDocument(
   reading: ExtendedSensorReading,
 ): Record<string, number | string | boolean> {
@@ -86,8 +123,12 @@ export function readingDocument(
     timestamp: reading.timestamp,
     temperature: reading.temperature,
   };
+  const values: Record<string, unknown> = {
+    ...reading,
+    ...derivedValues(reading),
+  };
   for (const field of [...FLOAT_FIELDS, ...INTEGER_FIELDS]) {
-    const value = reading[field];
+    const value = values[field];
     if (typeof value === "number" && !Number.isNaN(value)) {
       doc[field] = value;
     }
@@ -95,6 +136,12 @@ export function readingDocument(
   for (const field of BOOLEAN_FIELDS) {
     const value = reading[field];
     if (typeof value === "boolean") {
+      doc[field] = value;
+    }
+  }
+  for (const field of KEYWORD_FIELDS) {
+    const value = reading[field];
+    if (typeof value === "string" && value.length > 0) {
       doc[field] = value;
     }
   }

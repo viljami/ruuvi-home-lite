@@ -171,8 +171,24 @@ Ruuvi Cloud --cloud-import--^  (optional: history, only where there are gaps)
   after Edgewit has stored its reading. Each reading has a deterministic id
   (`<tag>-<timestamp>-<measurementSequence>`), so a redelivery or a replay
   never creates duplicates.
-- **Sensor names** live in a NATS key-value bucket, because they are typed in
-  by people and must survive a rebuild of Edgewit.
+- **Sensor names and tags** live in a NATS key-value bucket, because they are
+  typed in by people and must survive a rebuild of Edgewit.
+- **Each reading is stored with what can be worked out from it**: the dew
+  point and the water in the air (g/m³) from temperature and humidity, and
+  [Ruuvi's air quality score](https://docs.ruuvi.com/ruuvi-air-firmware/ruuvi-indoor-air-quality-score-iaqs)
+  from a Ruuvi Air's CO₂ and PM2.5. The gateway's signal strength (`rssi`),
+  the gateway's address and whether the reading came from the gateway or from
+  Ruuvi Cloud are kept too. Searches, summaries and OpenSearch-compatible
+  tools can then use them like any measured value.
+
+### Sensor pages and tags
+
+The `›` on a sensor's card opens the sensor's own page (its address is
+`#/sensor/<address>`, so the phone's back button closes it). It shows the
+latest reading. The admin renames the sensor there and tags it with what it
+measures: outdoor, bedroom, sauna and so on. Analyses read the tags, never
+the name: a sensor named "ulko" is offered the tag outdoor, and nothing
+compares rooms with the weather until one sensor has it.
 
 ## Ruuvi Cloud history
 
@@ -381,8 +397,10 @@ bucket. A day holds about 1.35 million readings for 20 tags, and Edgewit
 aggregates about 7 to 8 million readings per second, so the long views read
 hourly rollups. An Edgewit index rollup job (OpenSearch's `_plugins/_rollup`)
 keeps one document per sensor per hour, with the minimum, maximum and average
-of temperature and humidity and the average of each Ruuvi Air value, in the
-index `ruuvi-hourly`. Edgewit answers the
+of temperature and humidity, the average of each Ruuvi Air value, the peaks
+of CO₂ and PM2.5, the average and the worst air quality score, and the
+average battery voltage, signal strength, dew point and water in the air, in
+the index `ruuvi-hourly`. Edgewit answers the
 same aggregation on that index from those summaries.
 
 - **The job rolls up an hour 6 hours after it ended**, once, and the long
@@ -399,6 +417,33 @@ same aggregation on that index from those summaries.
 - **The job is created only once ingest has caught up** with the stream, so
   a replay is complete before the job passes over its hours. Until then the
   long views read every reading and are slower.
+
+## Updates that give stored readings new values
+
+A release may keep more of each reading than the one before (3.2.0 added
+the values listed under [How it works](#how-it-works)). New readings get
+them as they arrive. Readings already in Edgewit are brought up to date in
+the background:
+
+- The app reads the stream from its start to where it ended when the update
+  began, and writes each reading again under the id it already has. Nothing
+  is deleted, and history is on the dashboard the whole time.
+- It is slow on purpose: 500 messages, then a pause, and it waits while live
+  ingest has a backlog. A PC gets through about 6 million stored messages
+  an hour and a Raspberry Pi through fewer, so years of history take hours. The installer says so after an
+  update, and `install.sh --status` or `GET /api/health` show the progress
+  (`backfill.percent`).
+- It survives restarts: how far it got is saved in NATS, and the next start
+  continues from there.
+- **A Ruuvi Cloud import is not disturbed.** The importer has its own state
+  and its own container, and asks the app which 15-minute slots have
+  readings before it copies anything. The background update never changes
+  which slots have readings, the app answers "not caught up" while it is
+  still storing what the stream holds, and an import that was interrupted by
+  the update continues where it stopped.
+- When it is done, the hourly summaries are made again once, so the long
+  views have the new values too. Until then the week, month and year views
+  read the readings themselves and are slower.
 
 ## Rebuild Edgewit from the stream
 
@@ -528,11 +573,16 @@ make test-integration   # real NATS and Edgewit; see packages/backend/tests-inte
 make dev                # watch mode
 ```
 
+`scripts/simulate-home.mjs` plays a Ruuvi Gateway for a made-up home (an
+outdoor sensor, a sauna, a fridge, a Ruuvi Air, a low battery, a sensor the
+gateway barely hears): a few days of past readings over MQTT, then live. Use
+it against a development stack only.
+
 | Package | Contents |
 | --- | --- |
 | `packages/backend` | NATS ingester, Edgewit queries, the rollup job's keeper, WebSocket and HTTP server, `reindex` CLI |
 | `packages/frontend` | Dashboard: custom elements and a canvas chart |
-| `packages/shared` | Types for sensor data and WebSocket messages |
+| `packages/shared` | Types for sensor data and WebSocket messages, and what is worked out from a reading (dew point, air quality score) |
 | `install.sh` | The installer; `scripts/e2e-install.sh` tests it end to end |
 
 ### CI and releases
