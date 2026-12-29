@@ -321,6 +321,54 @@ describe("AnomalyService", () => {
     expect(client.calls).toEqual([]);
   });
 
+  const known = (id: string): HomeEvent => ({
+    id,
+    kind: "climate",
+    sensorMac: "c1:00:00:00:00:09",
+    start: 50,
+    end: 100,
+    score: 3,
+    values: [],
+    status: "open",
+  });
+  const resolve = (event: HomeEvent): HomeEvent => ({
+    ...event,
+    status: "resolved",
+  });
+
+  it("keeps an event resolved that was resolved during a look", async () => {
+    const { service, store, onChange } = setup(
+      [known("old")],
+      true,
+      async (event) => {
+        await service.update("old", resolve);
+        return event;
+      },
+    );
+    await service.refresh();
+    const events = await service.current();
+    expect(events.map((e) => [e.id, e.status])).toEqual([
+      ["old", "resolved"],
+      ["climate-c10000000004-600", "open"],
+    ]);
+    expect(store.write).toHaveBeenLastCalledWith(events);
+    expect(onChange.mock.lastCall![0]).toEqual(events);
+  });
+
+  it("keeps both of two changes made at once", async () => {
+    const { service, onChange } = setup([known("a"), known("b")]);
+    await Promise.all([
+      service.update("a", resolve),
+      service.update("b", resolve),
+    ]);
+    const statuses = (events: HomeEvent[]) => events.map((e) => e.status);
+    expect(statuses(await service.current())).toEqual(["resolved", "resolved"]);
+    expect(statuses(onChange.mock.lastCall![0])).toEqual([
+      "resolved",
+      "resolved",
+    ]);
+  });
+
   it("keeps what people change, and tells", async () => {
     const { onChange, service, store } = setup();
     await service.refresh();

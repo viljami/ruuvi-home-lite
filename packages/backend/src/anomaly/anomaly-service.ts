@@ -81,6 +81,8 @@ export class AnomalyService {
   private lastFullLook = 0;
   private detectorIds = "";
   private indexReady = false;
+  // The change to the list that is being stored, if any.
+  private storing: Promise<unknown> = Promise.resolve();
 
   constructor(
     private readonly client: DetectorClient,
@@ -119,14 +121,24 @@ export class AnomalyService {
     id: string,
     change: (event: HomeEvent) => HomeEvent,
   ): Promise<HomeEvent | null> {
-    const events = await this.current();
-    const index = events.findIndex((event) => event.id === id);
-    if (index === -1) return null;
-    const next = [...events];
-    next[index] = change({ ...events[index]! });
-    await this.save(next, [next[index]!]);
-    this.options.onChange(next, []);
-    return next[index]!;
+    const updated = await this.inTurn(async () => {
+      const events = [...(await this.current())];
+      const index = events.findIndex((event) => event.id === id);
+      if (index === -1) return null;
+      events[index] = change({ ...events[index]! });
+      await this.save(events, []);
+      return events[index]!;
+    });
+    if (updated) await this.copy([updated]);
+    return updated;
+  }
+
+  // One change to the list at a time, each made to the newest list: one
+  // made to an older copy would undo what was stored meanwhile.
+  private inTurn<T>(change: () => Promise<T>): Promise<T> {
+    const turn = this.storing.then(change);
+    this.storing = turn.catch(() => {});
+    return turn;
   }
 
   // One at a time. A failure is tried again at the next interval.
@@ -185,8 +197,20 @@ export class AnomalyService {
         Object.assign(event, await this.options.prepare(event));
       }
     }
-    await this.save(kept, [...fresh, ...changed]);
-    this.options.onChange(this.events ?? [], fresh);
+    // People may have changed events since `before` was read: the episodes
+    // are merged again, into what they left.
+    const prepared = new Map(fresh.map((event) => [event.id, event]));
+    const touched = await this.inTurn(async () => {
+      const latest = mergeEpisodes(await this.current(), found);
+      await this.save(
+        latest.events
+          .slice(-MAX_EVENTS)
+          .map((event) => prepared.get(event.id) ?? event),
+        fresh,
+      );
+      return [...fresh, ...latest.changed];
+    });
+    await this.copy(touched);
   }
 
   // What the values were on the day before the event.
@@ -214,10 +238,15 @@ export class AnomalyService {
     }
   }
 
-  private async save(events: HomeEvent[], touched: HomeEvent[]): Promise<void> {
+  // Within `inTurn` only, so that listeners hear the lists in order.
+  private async save(events: HomeEvent[], created: HomeEvent[]): Promise<void> {
     await this.store.write(events);
     this.events = events;
-    // Edgewit's copy is for searching; failing to write it loses nothing.
+    this.options.onChange(events, created);
+  }
+
+  // Edgewit's copy is for searching; failing to write it loses nothing.
+  private async copy(touched: HomeEvent[]): Promise<void> {
     const index = `/${this.options.eventsIndex}`;
     try {
       if (!this.indexReady) {

@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  drawMarkers,
   markerAt,
   placeMarkers,
   type EventMarker,
@@ -49,5 +50,54 @@ describe("event markers", () => {
     expect(markerAt(placed, 200, 12)).toBe("e1"); // on its line
     expect(markerAt(placed, 300, 12)).toBeNull();
     expect(markerAt(placed, 152, 60)).toBeNull();
+  });
+
+  // Two events that began at about the same time share a spot.
+  it.each([
+    ["the first is resolved", [false, true], 50, "e2"],
+    ["the second is resolved", [true, false], 50, "e1"],
+    ["the first, a little closer, is resolved", [false, true], 56, "e2"],
+    ["both are open", [true, true], 50, "e2"],
+    ["both are resolved", [false, false], 50, "e2"],
+  ])("on one spot, when %s: a tap opens the one on top", (_n, open, at, id) => {
+    const placed = placeMarkers(
+      [
+        marker({ open: open[0]! }),
+        marker({ id: "e2", start: at, open: open[1]! }),
+      ],
+      area,
+    );
+    expect(placed.at(-1)!.id).toBe(id);
+    expect(markerAt(placed, 150, 12)).toBe(id);
+  });
+
+  it("are told apart when both are open and one is closer", () => {
+    const placed = placeMarkers(
+      [marker(), marker({ id: "e2", start: 56 })],
+      area,
+    );
+    expect(markerAt(placed, 150, 12)).toBe("e1");
+    expect(markerAt(placed, 156, 12)).toBe("e2");
+  });
+
+  it("have their lines under every diamond, so a hollow one stays hollow", () => {
+    const calls: string[] = [];
+    const ctx = new Proxy(
+      {},
+      {
+        get: (_target, name) => vi.fn(() => calls.push(String(name))),
+        set: () => true,
+      },
+    ) as CanvasRenderingContext2D;
+    const placed = placeMarkers(
+      [marker({ open: false }), marker({ id: "e2", start: 20 })],
+      area,
+    );
+    drawMarkers(ctx, placed, "#000");
+    expect(calls.filter((c) => c === "fill" || c === "stroke")).toEqual([
+      "stroke",
+      "stroke",
+      ...["fill", "stroke", "fill", "stroke"],
+    ]);
   });
 });

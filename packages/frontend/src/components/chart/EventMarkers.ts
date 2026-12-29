@@ -32,7 +32,8 @@ const SIZE = 5;
 // A finger needs 44 points; the marker is the middle of them.
 export const MARKER_REACH = 22;
 
-// Where each marker goes; those outside the chart's time are left out.
+// Where each marker goes; those outside the chart's time are left out. Open
+// ones come last, so they are drawn on top of resolved ones on their spot.
 export function placeMarkers(
   markers: readonly EventMarker[],
   area: MarkerArea,
@@ -52,10 +53,11 @@ export function placeMarkers(
       open: marker.open,
     });
   }
-  return placed;
+  return placed.sort((a, b) => Number(a.open) - Number(b.open));
 }
 
-// The marker under a pointer, the nearest when several are within reach.
+// The marker under a pointer, the nearest when several are within reach. Of
+// those on one spot it is the one on top, so what a tap opens is what shows.
 export function markerAt(
   placed: readonly PlacedMarker[],
   x: number,
@@ -63,23 +65,27 @@ export function markerAt(
   reach: number = MARKER_REACH,
 ): string | null {
   // On a marker's line counts as on the marker; then the nearest start.
-  let nearest: { id: string; distance: number; fromStart: number } | null =
-    null;
-  for (const marker of placed) {
-    if (Math.abs(y - marker.y) > reach) continue;
-    const distance =
-      x < marker.x ? marker.x - x : x > marker.xEnd ? x - marker.xEnd : 0;
-    const fromStart = Math.abs(x - marker.x);
-    if (distance > reach) continue;
-    if (
-      !nearest ||
-      distance < nearest.distance ||
-      (distance === nearest.distance && fromStart < nearest.fromStart)
-    ) {
-      nearest = { id: marker.id, distance, fromStart };
-    }
-  }
-  return nearest?.id ?? null;
+  const near = placed
+    .filter((marker) => Math.abs(y - marker.y) <= reach)
+    .map((marker) => ({
+      marker,
+      distance: Math.max(marker.x - x, x - marker.xEnd, 0),
+      fromStart: Math.abs(x - marker.x),
+    }))
+    .filter(({ distance }) => distance <= reach);
+  const nearest = [...near].sort(
+    (a, b) => a.distance - b.distance || a.fromStart - b.fromStart,
+  )[0]?.marker;
+  if (!nearest) return null;
+  // An open marker covers a resolved one that its diamond reaches.
+  const onSpot = near.filter(
+    ({ marker }) =>
+      marker.x === nearest.x ||
+      (marker.open &&
+        !nearest.open &&
+        Math.abs(marker.x - nearest.x) < SIZE * 2),
+  );
+  return onSpot.at(-1)?.marker.id ?? null;
 }
 
 export function drawMarkers(
@@ -89,19 +95,22 @@ export function drawMarkers(
 ): void {
   ctx.save();
   ctx.setLineDash([]);
+  // Every line first: one across a hollow diamond would seem to fill it.
+  ctx.globalAlpha = 0.6;
+  ctx.lineWidth = 2;
+  for (const marker of placed) {
+    if (marker.xEnd <= marker.x) continue;
+    ctx.strokeStyle = marker.color;
+    ctx.beginPath();
+    ctx.moveTo(marker.x, marker.y);
+    ctx.lineTo(marker.xEnd, marker.y);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  ctx.lineWidth = 1.5;
   for (const marker of placed) {
     ctx.strokeStyle = marker.color;
     ctx.fillStyle = marker.open ? marker.color : background;
-    ctx.globalAlpha = 0.6;
-    ctx.lineWidth = 2;
-    if (marker.xEnd > marker.x) {
-      ctx.beginPath();
-      ctx.moveTo(marker.x, marker.y);
-      ctx.lineTo(marker.xEnd, marker.y);
-      ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-    ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(marker.x, marker.y - SIZE);
     ctx.lineTo(marker.x + SIZE, marker.y);
