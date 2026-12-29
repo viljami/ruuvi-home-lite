@@ -363,6 +363,9 @@ checks the last day every hour and the last two weeks once a day.
 - **How much there is** depends on your Ruuvi plan. Data older than a day comes
   at 15-minute resolution, so short spikes are missing, and Free plans keep no
   long history. Gaps the cloud has too stay gaps.
+- **When it is ready**, the log of `cloud-import` says "History import is
+  ready" (`--status` shows its newest lines). Until then it says how far back it
+  has come, or that your Ruuvi plan has no history.
 - **Not live.** Imported readings show up in the history views. The week,
   month and year views can take up to 6 hours
   ([rollups](#dashboard-views)). A tag only the cloud knows gets a card, with

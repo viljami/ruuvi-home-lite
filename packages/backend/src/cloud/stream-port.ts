@@ -15,6 +15,9 @@ export const CLOUD_INBOX = "_INBOX_cloud";
 const COVERAGE_TIMEOUT_MS = 120_000; // a month of raw readings on a Pi
 const WAIT_MS = 10_000;
 const MAX_WAITS = 360; // an hour: a long replay ends the run instead
+// A reading that just arrived makes the app say "not yet" for a moment, so
+// only a longer wait is worth a line in the log.
+const QUIET_WAITS = 6; // a minute
 const PUBLISH_BATCH = 200;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -41,7 +44,7 @@ export async function askCoverage(
     } catch (error) {
       reason = String(error);
     }
-    if (i === 0) {
+    if (i === QUIET_WAITS) {
       console.log(`Waiting for the app: ${reason}`);
     }
     await sleep(waitMs);

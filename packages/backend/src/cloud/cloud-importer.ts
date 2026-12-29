@@ -47,6 +47,8 @@ export interface ImporterDeps {
   state: StateStore;
   now?: () => number; // epoch seconds
   pause?: () => Promise<void>; // before each cloud request
+  // After each part of the backfill, which now reaches back to `from`.
+  progress?: (from: number, report: ImportReport) => void;
 }
 
 export interface ImporterOptions {
@@ -60,6 +62,8 @@ export interface ImportReport {
   published: number;
   unreadable: number; // in a gap, but not a reading the app can store
   failed: string[]; // sensors skipped after an error
+  complete: number; // sensors whose whole history has been looked at
+  noHistory: number; // sensors whose Ruuvi plan gives no history
 }
 
 // The gateway's message format, so ingest reads both alike.
@@ -98,6 +102,8 @@ export class CloudImporter {
       published: 0,
       unreadable: 0,
       failed: [],
+      complete: 0,
+      noHistory: 0,
     };
     const wanted = new Set(this.options.sensors);
     const sensors = [...new Set(await cloud.sensors())].filter(
@@ -128,11 +134,14 @@ export class CloudImporter {
       }
       state.backfilledFrom[mac] ??= recent;
       if (state.backfilledFrom[mac] === COMPLETE) {
+        report.complete++;
         continue;
       }
       const days = await this.ask(mac, report, () => cloud.historyDays(mac));
       if (days) {
         limits.set(mac, Math.max(oldest, slotStart(now - days * DAY)));
+      } else if (days === 0) {
+        report.noHistory++;
       }
     }
     for (;;) {
@@ -161,9 +170,11 @@ export class CloudImporter {
       for (const [mac, limit] of group) {
         if (!report.failed.includes(mac)) {
           state.backfilledFrom[mac] = from <= limit ? COMPLETE : from;
+          report.complete += from <= limit ? 1 : 0;
         }
       }
       store.save(state);
+      this.deps.progress?.(from, report);
     }
   }
 
