@@ -211,6 +211,30 @@ comes from the counter each Ruuvi sensor puts in its messages, over the last
 stretch without readings is drawn as a faint dotted bridge, not as a line
 that looks measured.
 
+### Air quality
+
+A Ruuvi Air's air is graded as the Ruuvi app grades it, with Ruuvi's
+[indoor air quality score](https://docs.ruuvi.com/ruuvi-air-firmware/ruuvi-indoor-air-quality-score-iaqs)
+from CO₂ and PM2.5:
+
+| Grade | Score | CO₂ (ppm) | PM2.5 (µg/m³) |
+| --- | --- | --- | --- |
+| Excellent | 90 to 100 | up to 600 | up to 6 |
+| Good | 80 to 89 | up to 800 | up to 12 |
+| Fair | 50 to 79 | up to 1400 | up to 30 |
+| Poor | 10 to 49 | up to 2100 | up to 55 |
+| Very poor | under 10 | over 2100 | over 55 |
+
+In the graph the CO₂, PM2.5 and Air (the score) lanes keep a fixed scale, so
+the same picture always means the same air, and the stretches worse than
+good are tinted and named: a line inside a tint is air worth airing out. Good
+air draws nothing extra. VOC and NOx are indexes against the sensor's own
+last day, not amounts, so their lanes mark the usual level (100 and 1) with a
+dotted line. A card names the grade only when it is fair or worse. The
+sensor's page shows the grade now and, for each of the last seven days, how
+many hours the air spent in each grade (days as on the device you look with).
+While a Ruuvi Air calibrates, it is not graded.
+
 ## Ruuvi Cloud history
 
 If your sensors also report to [Ruuvi Cloud](https://cloud.ruuvi.com/), the
@@ -296,8 +320,8 @@ sends every measurement in both 6 and E1; once a sensor's E1 is heard, its
 format 6 copies are skipped, as Ruuvi recommends. Messages in other formats
 stay in the stream, so a later version can index them with a rebuild
 ([below](#rebuild-edgewit-from-the-stream)). A Ruuvi Air's card shows CO2
-(amber from 1000 ppm, red from 1500 ppm) and PM2.5, and every air quality
-value on hover. Chips in the header choose what the chart draws:
+and PM2.5, every air quality value on hover, and the air's grade when it is
+worse than good (see [Air quality](#air-quality)). Chips in the header choose what the chart draws:
 temperature, humidity, and each Air value a sensor has sent. The Air values
 are drawn under the temperature lines on the same time axis, one lane per
 value with its own scale and a small marker per reading (circles for CO2,

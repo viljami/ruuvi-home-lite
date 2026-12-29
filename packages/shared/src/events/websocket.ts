@@ -6,6 +6,7 @@ import {
   TimeRange,
 } from "../types/sensor.js";
 import type { HealthReport } from "../health/sensor-health.js";
+import type { AirPoint } from "../derived/air-days.js";
 
 // Base message interface
 export interface BaseMessage {
@@ -13,6 +14,12 @@ export interface BaseMessage {
 }
 
 // Client to Server Messages
+// One sensor's hourly air quality scores for the last week.
+export interface GetAirHistoryMessage extends BaseMessage {
+  type: "getAirHistory";
+  sensorMac: string;
+}
+
 export interface GetDataMessage extends BaseMessage {
   type: "getData";
   timeRange: TimeRange;
@@ -60,6 +67,7 @@ export type ClientMessage =
   | SetSensorTagsMessage
   | DeleteSensorNameMessage
   | GetDataMessage
+  | GetAirHistoryMessage
   | GetSensorNamesMessage
   | GetLatestReadingsMessage
   | AdminAuthMessage
@@ -127,6 +135,13 @@ export interface SensorNameDeletedMessage extends BaseMessage {
   sensorMac: string;
 }
 
+export interface AirHistoryMessage extends BaseMessage {
+  type: "airHistory";
+  sensorMac: string;
+  bucketSeconds: number;
+  points: AirPoint[];
+}
+
 // What may be wrong with the sensors or the gateway (shared/health). Sent on
 // request, and to everyone when what is wrong changes.
 export interface SensorHealthMessage extends BaseMessage {
@@ -151,6 +166,7 @@ export type ServerMessage =
   | SensorNameSetMessage
   | SensorNameDeletedMessage
   | SensorHealthMessage
+  | AirHistoryMessage
   | ErrorMessage;
 
 export type WebSocketMessage = ClientMessage | ServerMessage;
@@ -177,6 +193,7 @@ export function isServerMessage(
     "sensorNameSet",
     "sensorNameDeleted",
     "sensorHealth",
+    "airHistory",
     "error",
   ].includes(message.type);
 }

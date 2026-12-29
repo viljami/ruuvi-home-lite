@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { airSummary, co2Level } from "../src/utils/AirQuality.js";
+import { airGrade, airSummary } from "../src/utils/AirQuality.js";
 
 describe("airSummary", () => {
   it("is null for a RuuviTag", () => {
@@ -22,6 +22,7 @@ describe("airSummary", () => {
     expect(summary).toEqual({
       text: "CO₂ 650 · PM2.5 3.1",
       title: [
+        "Air quality: Good",
         "CO₂ 650 ppm",
         "PM1.0 2.0 µg/m³",
         "PM2.5 3.1 µg/m³",
@@ -31,7 +32,7 @@ describe("airSummary", () => {
         "NOx index 1",
         "Light 120 lx",
       ].join("\n"),
-      co2Level: "good",
+      grade: "good",
     });
   });
 
@@ -44,19 +45,28 @@ describe("airSummary", () => {
   it("falls back to another value when CO2 and PM2.5 are missing", () => {
     expect(airSummary({ vocIndex: 120 })).toMatchObject({
       text: "VOC index 120",
-      co2Level: null,
+      grade: null,
     });
   });
 });
 
-describe("co2Level", () => {
+describe("airGrade", () => {
   it.each([
-    [400, "good"],
-    [999, "good"],
-    [1000, "elevated"],
-    [1499, "elevated"],
-    [1500, "high"],
-  ])("grades %i ppm as %s", (ppm, level) => {
-    expect(co2Level(ppm)).toBe(level);
+    [{ co2: 450, pm25: 1 }, "excellent"],
+    [{ co2: 650, pm25: 3 }, "good"],
+    [{ co2: 1100, pm25: 3 }, "fair"],
+    [{ co2: 1100 }, "fair"],
+    [{ pm25: 40 }, "poor"],
+    [{ co2: 2300, pm25: 60 }, "very-poor"],
+    [{ co2: 2300, pm25: 60, calibrating: true }, null],
+    [{ vocIndex: 100 }, null],
+  ])("grades %j as %s", (air, grade) => {
+    expect(airGrade(air)).toBe(grade);
+  });
+
+  it("puts the grade first on the card when it is worse than good", () => {
+    expect(airSummary({ co2: 1100, pm25: 3 })?.text).toBe(
+      "Fair · CO₂ 1100 · PM2.5 3.0",
+    );
   });
 });

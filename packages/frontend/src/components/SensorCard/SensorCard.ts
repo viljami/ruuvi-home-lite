@@ -218,10 +218,10 @@ export class SensorCard extends HTMLElement {
     if (this.airElement) {
       this.airElement.textContent = air.text;
       this.airElement.title = air.title;
-      if (air.co2Level) {
-        this.airElement.dataset.co2 = air.co2Level;
+      if (air.grade) {
+        this.airElement.dataset.grade = air.grade;
       } else {
-        delete this.airElement.dataset.co2;
+        delete this.airElement.dataset.grade;
       }
     }
   }
