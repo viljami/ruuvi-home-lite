@@ -32,7 +32,8 @@ up: setup
 	@echo "Dashboard on port $(WEB_PORT). Point the Ruuvi Gateway's MQTT at this host, port $(or $(shell sed -n 's/^MQTT_PORT=//p' .env 2>/dev/null | tail -n 1),1883)."
 
 up-local: setup
-	@$(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.build.yml up --build -d
+	@GIT_COMMIT="$$(git describe --always --dirty --abbrev=7 --exclude='*' 2>/dev/null)" \
+		$(DOCKER_COMPOSE) -f docker-compose.yml -f docker-compose.build.yml up --build -d
 
 down:
 	@$(DOCKER_COMPOSE) down

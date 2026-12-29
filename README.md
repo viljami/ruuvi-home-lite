@@ -68,6 +68,8 @@ It works the same on any 64-bit Linux (arm64 or amd64). The dashboard is on
 | `cd /opt/ruuvi-home-lite && sudo docker compose logs -f` | Follow the logs |
 
 `--version v1.2.3` installs a given release and `--help` lists every option.
+The page behind the gear button shows the running version and its commit, such
+as `3.2.0 (5fbc687)`.
 Settings are in `/opt/ruuvi-home-lite/.env` (see [Settings](#settings)); run
 the installer again after changing them. Put local changes to the compose file
 in `docker-compose.override.yml` next to it, which an upgrade does not

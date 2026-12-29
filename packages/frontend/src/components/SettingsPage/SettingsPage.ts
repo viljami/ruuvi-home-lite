@@ -3,6 +3,7 @@ import "./SettingsPage.css";
 
 // The page behind the gear: the admin's sign-in, and how this home tells
 // about what is new (a notification in this browser, a mail to the admin).
+// Last on it: which build is running.
 
 export interface MailSettings {
   email: string;
@@ -19,6 +20,8 @@ export interface SettingsPageModel {
   // Null until the server has told the admin.
   mail: MailSettings | null;
   onEmail: (email: string) => void;
+  // The running build, such as "3.2.0 (5fbc687)".
+  version: string;
 }
 
 function button(words: string): HTMLButtonElement {
@@ -170,6 +173,7 @@ export function renderSettingsPage(model: SettingsPageModel): HTMLElement {
     browserSection(model),
     ...[mailSection(model)].filter((element) => element !== null),
     adminSection(model),
+    section("About", note(`Ruuvi Home Lite ${model.version}`)),
   );
   return page;
 }

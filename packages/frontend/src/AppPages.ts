@@ -36,6 +36,7 @@ import {
 } from "./components/SettingsPage/SettingsPage.js";
 import { Notifier } from "./utils/Notifier.js";
 import { Pages, type PageView } from "./utils/Pages.js";
+import { appVersion } from "./utils/Version.js";
 
 // The pages that open over the dashboard, built from the app's state: a
 // sensor's page, the health page, the events and the settings. The
@@ -271,6 +272,7 @@ export class AppPages {
           this.refresh();
         },
         mail: this.mail,
+        version: appVersion,
         onEmail: (email) => {
           this.pages.say("Saving…");
           this.savingEmail = true;
