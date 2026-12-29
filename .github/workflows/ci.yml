@@ -74,6 +74,7 @@ jobs:
       - name: Balena files
         run: |
           scripts/check-balena.sh
+          scripts/check-balena-setup.sh
           docker compose -f balena/docker-compose.yml config -q
 
   integration:

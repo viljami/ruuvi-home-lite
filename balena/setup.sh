@@ -32,6 +32,12 @@ die() {
   printf 'Error: %s\n' "$*" >&2
   exit 1
 }
+# No exit goes unexplained, also when `set -e` stops on a quiet command.
+explain_exit() {
+  local code=$?
+  [ "$code" -eq 0 ] || echo "The wizard stopped before it was done (exit code $code)." >&2
+}
+trap explain_exit EXIT
 confirm() {
   local answer
   read -r -p "$1 [y/N] " answer
@@ -58,7 +64,7 @@ records() {
       print line
       next
     }
-    match($0, /^[ \t]*"[a-z_]+": /) {
+    match($0, /^[ \t]*"[A-Za-z_]+": /) {
       field = substr($0, 1, RLENGTH)
       sub(/^[ \t]*"/, "", field)
       sub(/": $/, "", field)
@@ -67,6 +73,17 @@ records() {
       gsub(/^"|"$/, "", val)
       v[field] = val
     }'
+}
+
+# The output of a balena `--json` list command. When it fails, stops with the
+# reason, which CLI 26 prints as JSON on stdout and older ones on stderr.
+balena_json() {
+  local out reason
+  if ! out="$(NO_COLOR=1 balena "$@" --json)"; then
+    reason="$(sed -n 's/^ *"message": "\(.*\)",\{0,1\}$/\1/p' <<<"$out")"
+    die "balena $1 $2 failed: ${reason:-${out:-see above}}"
+  fi
+  printf '%s\n' "$out"
 }
 
 # Asks $2 for a number from 1 to $1; prints it, or nothing for Enter.
@@ -88,11 +105,12 @@ choose_fleet() {
     fi
     return 0
   fi
-  local fleets=() types=() slug type choice i
+  local fleets=() types=() slug type choice i list
+  list="$(balena_json fleet list)"
   while IFS=$'\t' read -r slug type; do
     fleets+=("$slug")
     types+=("$type")
-  done < <(NO_COLOR=1 balena fleet list --json | records slug device_type)
+  done < <(records slug device_type <<<"$list")
   if [ "${#fleets[@]}" -gt 0 ]; then
     say "Your fleets"
     for i in "${!fleets[@]}"; do
@@ -115,15 +133,16 @@ choose_fleet() {
 
 # When FLEET has no device, offers to move one of the account's others in.
 choose_device() {
-  local members uuids=() labels=() uuid name type fleet choice i
+  local members uuids=() labels=() uuid name type fleet choice i list
   members="$(balena device list --fleet "$FLEET" --json 2>/dev/null || true)"
   if grep -q '"uuid"' <<<"$members"; then
     return 0
   fi
+  list="$(balena_json device list)"
   while IFS=$'\t' read -r uuid name type fleet; do
     uuids+=("$uuid")
     labels+=("$name ($type), in $fleet")
-  done < <(NO_COLOR=1 balena device list --json | records uuid device_name device_type fleet)
+  done < <(records uuid device_name device_type fleet <<<"$list")
   if [ "${#uuids[@]}" -eq 0 ]; then
     cat <<TEXT
 No device yet. Download balenaOS from the fleet's page in the dashboard,
@@ -179,20 +198,20 @@ set_var() {
   env "$name=$value" balena env set "$name" --fleet "$FLEET" --service "$service" --quiet
 }
 
-# The fleet's service variables, as "service<TAB>name<TAB>value<TAB>id" lines.
+# The fleet's variables, as "service<TAB>name<TAB>value<TAB>id" lines; the
+# service is * for a fleet-wide one. Read in one go: asking for one service
+# fails when no release has had it yet, as on an empty fleet or before an
+# update that adds a service.
 VARS=""
 load_vars() {
-  local service
-  VARS=""
-  for service in nats edgewit ruuvi-app cloud-import; do
-    VARS+="$(NO_COLOR=1 balena env list --fleet "$FLEET" --service "$service" --json 2>/dev/null |
-      records name value id | awk -v s="$service" '{ print s "\t" $0 }')"$'\n'
-  done
+  local list
+  list="$(balena_json env list --fleet "$FLEET")"
+  VARS="$(records serviceName name value id <<<"$list")"
 }
 
-# The value of variable $2 of service $1, or nothing.
+# The value of variable $2 of service $1 (or fleet-wide), or nothing.
 var() {
-  awk -F'\t' -v s="$1" -v n="$2" '$1 == s && $2 == n { print $3; exit }' <<<"$VARS"
+  awk -F'\t' -v s="$1" -v n="$2" '($1 == s || $1 == "*") && $2 == n { print $3; exit }' <<<"$VARS"
 }
 
 # Deletes variable $2 of service $1, if it is set.
