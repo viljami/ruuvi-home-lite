@@ -19,7 +19,11 @@ export class Pages {
   private readonly router: Router;
 
   constructor(win: BrowserWindow = window) {
-    this.router = new Router((route) => this.show(route), win);
+    this.router = new Router((route) => {
+      // Another page: what was said about the last one is over.
+      this.page.say("");
+      this.show(route);
+    }, win);
     this.page.onClose = () => this.router.close();
   }
 
@@ -37,14 +41,30 @@ export class Pages {
     this.router.open(name, param);
   }
 
+  // Shows a line on the open page, such as why something was refused.
+  // False when no page is open to show it on.
+  say(message: string): boolean {
+    if (!this.page.isOpen) return false;
+    this.page.say(message);
+    return true;
+  }
+
   get isOpen(): boolean {
     return this.page.isOpen;
   }
 
-  // Redraws the open page after its data changed. A text field in use is
-  // left alone: redrawing would throw away what is being typed.
+  // Redraws the open page after its data changed. A field in use, or a
+  // form that holds something unsaved ([data-dirty]), is left alone:
+  // redrawing would throw away what was typed.
   refresh(): void {
-    if (this.page.isOpen && document.activeElement?.tagName !== "INPUT") {
+    const typing = ["INPUT", "TEXTAREA"].includes(
+      document.activeElement?.tagName ?? "",
+    );
+    if (
+      this.page.isOpen &&
+      !typing &&
+      !this.page.querySelector("[data-dirty]")
+    ) {
       this.show(this.router.current);
     }
   }

@@ -7,7 +7,7 @@ import {
 } from "../types/sensor.js";
 import type { HealthReport } from "../health/sensor-health.js";
 import type { AirPoint } from "../derived/air-days.js";
-import type { HomeEvent } from "../home-events/home-event.js";
+import type { EventStatus, HomeEvent } from "../home-events/home-event.js";
 
 // Base message interface
 export interface BaseMessage {
@@ -68,7 +68,33 @@ export interface GetSensorHealthMessage extends BaseMessage {
   type: "getSensorHealth";
 }
 
+// The admin names, explains and resolves an event (home-events/event-edit).
+export interface UpdateEventMessage extends BaseMessage {
+  type: "updateEvent";
+  adminToken: string;
+  id: string;
+  label?: string;
+  cause?: string;
+  note?: string;
+  status?: EventStatus;
+}
+
+// Where alerts are mailed: the admin's to read and to set.
+export interface GetAlertSettingsMessage extends BaseMessage {
+  type: "getAlertSettings";
+  adminToken: string;
+}
+
+export interface SetAlertEmailMessage extends BaseMessage {
+  type: "setAlertEmail";
+  adminToken: string;
+  email: string; // empty: no mail
+}
+
 export type ClientMessage =
+  | UpdateEventMessage
+  | GetAlertSettingsMessage
+  | SetAlertEmailMessage
   | GetSensorHealthMessage
   | SetSensorTagsMessage
   | DeleteSensorNameMessage
@@ -169,7 +195,16 @@ export interface ErrorMessage extends BaseMessage {
   message: string;
 }
 
+// Answered only to the admin who asked.
+export interface AlertSettingsMessage extends BaseMessage {
+  type: "alertSettings";
+  email: string;
+  // Whether the Pi has a mail server to send through (install.sh --mail).
+  mailReady: boolean;
+}
+
 export type ServerMessage =
+  | AlertSettingsMessage
   | HistoricalDataMessage
   | SensorDataMessage
   | LatestReadingsMessage
@@ -209,6 +244,7 @@ export function isServerMessage(
     "sensorHealth",
     "airHistory",
     "events",
+    "alertSettings",
     "error",
   ].includes(message.type);
 }

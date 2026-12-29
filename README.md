@@ -264,6 +264,44 @@ runs or while it catches up with stored readings. Events are kept in NATS with t
 (the newest 500), and copied to the `ruuvi-events` index for
 [OpenSearch Dashboards](#explore-with-opensearch-dashboards).
 
+An event is the home's to explain. Signed in as the admin (the gear button),
+open an event and say what it was: pick a cause with a tap (sauna, cooking,
+a window open and so on), give it a name and a note if you like, and mark it
+resolved. A resolved event stays in the list and in the graph, as a hollow
+diamond, and no longer counts in the header.
+
+### Alerts
+
+The dashboard itself is the first place that tells: the `◆` and `⚠` buttons
+in the header. Two more ways are off until you turn them on, behind the gear
+button:
+
+- **Notifications on this device.** The browser shows a notification when a
+  sensor needs attention or measures something unusual, while the dashboard
+  is open in a tab. Each device turns this on for itself. Browsers offer
+  notifications only to a dashboard served over [HTTPS](#settings), and an
+  iPhone only after the dashboard is added to the home screen.
+- **Alerts by email.** The admin sets the address in the dashboard; a new
+  address gets a test mail at once, so a typo shows right away. The mail goes
+  out through your own mail server, which you name once on the Pi:
+
+  ```sh
+  sudo bash /opt/ruuvi-home-lite/install.sh --mail
+  ```
+
+  It asks for the server (SMTP), port, user name, password and sender. With
+  Gmail, Fastmail, iCloud and the like, use an app password. The password is
+  kept in `secrets/smtp_password`, which only the app's container reads, and
+  the connection is always encrypted. `--mail-off` forgets the server. On
+  balenaCloud set the variables `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`,
+  `SMTP_PASSWORD`, `MAIL_FROM` and `DASHBOARD_URL` instead.
+
+The same thing is told once: a battery that stays low for weeks is one mail,
+and so is a signal that comes and goes within a day. Events found in the
+past, when a new detector first looks back, are not told at all. The alert
+address is the admin's and is shown to nobody else. Alert mail leaves your
+network through your mail server, and only once you have set it up.
+
 ## Ruuvi Cloud history
 
 If your sensors also report to [Ruuvi Cloud](https://cloud.ruuvi.com/), the
@@ -607,7 +645,9 @@ Image versions are pinned in `docker-compose.yml`; `EDGEWIT_IMAGE` and
 | `JETSTREAM_MAX_BYTES` | `-1` | Cap for the `RUUVI` stream in bytes (-1 = none) |
 | `JETSTREAM_MAX_AGE_DAYS` | `1095` | Days of messages kept in the stream (0 = forever) |
 | `RETENTION_DAYS` | `1095` | Days of readings kept in Edgewit (1 to 3650) |
-| `ADMIN_PASSWORD` | set by the installer or wizard | Log in with the gear button to rename sensors; empty turns the login off |
+| `ADMIN_PASSWORD` | set by the installer or wizard | Sign in behind the gear button to name and tag sensors, name and resolve events and set the alert address; empty turns the sign-in off |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `MAIL_FROM` | none, `587`, none, the user | The mail server for [alert mail](#alerts); set them with `--mail`. The password is `secrets/smtp_password` |
+| `DASHBOARD_URL` | set by `--mail` | The dashboard's address, for links in alert mail |
 | `WEB_PORT` | `80` | The dashboard's port on the host (`443` with HTTPS); an `.env` from before this setting keeps `3000` |
 | `WEB_HTTPS` | asked by the installer or wizard | `true`: HTTPS with a self-signed certificate, and HTTP sends you to it |
 | `WEB_HOSTNAME` | the host's name and address | Extra comma-separated names or addresses for the certificate |

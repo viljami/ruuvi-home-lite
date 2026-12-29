@@ -55,6 +55,9 @@ Manage an install:
                   makes a read-only user, prints its new password, and opens
                   Edgewit to this machine only (reach it over SSH)
   --analysis-off  Remove those users and close Edgewit again
+  --mail          Name the mail server (SMTP) that alert mail goes out through.
+                  Asks for it; the address to mail is set in the dashboard
+  --mail-off      Forget the mail server: no alert mail
   --uninstall     Stop and remove the containers. Data and settings are kept.
   --purge         With --uninstall: also delete all data, settings and DIR
 
@@ -103,6 +106,8 @@ parse_args() {
       --cloud-remove) ACTION="cloud_remove" ;;
       --analysis) ACTION="analysis" ;;
       --analysis-off) ACTION="analysis_off" ;;
+      --mail) ACTION="mail" ;;
+      --mail-off) ACTION="mail_off" ;;
       --uninstall) ACTION="uninstall" ;;
       --purge) PURGE=1 ;;
       --source) SOURCE="${2:?--source needs a directory}"; shift ;;
@@ -659,6 +664,58 @@ do_cloud_remove() {
   reindex
 }
 
+# Alert mail (README, "Alerts"). The app sends through the owner's own mail
+# server; its password goes to a file that only the app's container gets.
+ask() {
+  local answer=""
+  printf '%s' "$1" >/dev/tty
+  read -r answer </dev/tty
+  printf '%s' "${answer:-${2:-}}"
+}
+
+MAIL_KEYS="SMTP_HOST SMTP_PORT SMTP_USER MAIL_FROM DASHBOARD_URL"
+
+do_mail() {
+  require_install
+  grep -q smtp_password "$DIR/docker-compose.yml" || die "Upgrade first: sudo bash $DIR/install.sh"
+  { : </dev/tty; } 2>/dev/null || die "--mail asks for the mail server: run it in a terminal"
+  local host port user pass from url plain='^[^[:space:]|&\\]+$'
+  url="http://$(host_address)"
+  [ "$(env_value WEB_HTTPS)" = true ] && url="https://$(host_address)"
+  host="$(ask 'Mail server (SMTP), for example smtp.gmail.com: ')"
+  [[ "$host" =~ ^[A-Za-z0-9.-]+$ ]] || die "That is not a server name"
+  port="$(ask 'Port (Enter for 587): ' 587)"
+  [[ "$port" =~ ^[0-9]{1,5}$ ]] || die "The port is a number"
+  user="$(ask 'User name, usually your email address: ')"
+  [[ "$user" =~ $plain ]] || die "The user name cannot hold spaces, | & or \\"
+  printf 'Password (an app password, where the provider has them): ' >/dev/tty
+  read -r -s pass </dev/tty
+  echo >/dev/tty
+  [ -n "$pass" ] || die "The password is empty"
+  from="$(ask "Sender address (Enter for $user): " "$user")"
+  [[ "$from" =~ $plain ]] || die "The sender is one address"
+  url="$(ask "The dashboard's address, for links in the mail (Enter for $url): " "$url")"
+  [[ "$url" =~ ^https?://[^[:space:]\|\&\\]+$ ]] || die "The address starts with http:// or https://"
+  sh "$DIR/scripts/setup.sh" >/dev/null
+  printf '%s\n' "$pass" >"$DIR/secrets/smtp_password"
+  set_env SMTP_HOST "$host"
+  set_env SMTP_PORT "$port"
+  set_env SMTP_USER "$user"
+  set_env MAIL_FROM "$from"
+  set_env DASHBOARD_URL "$url"
+  compose up -d
+  say "Mail goes out through $host. Now open the dashboard, sign in behind the gear and set the address for alerts: it gets a test mail at once."
+}
+
+do_mail_off() {
+  require_install
+  local key
+  for key in $MAIL_KEYS; do sed -i "/^$key=/d" "$DIR/.env"; done
+  [ -d "$DIR/secrets" ] && : >"$DIR/secrets/smtp_password"
+  compose up -d
+  say "The mail server is forgotten: no alert mail."
+}
+
 # OpenSearch Dashboards on a PC or Mac (analysis/README.md). Edgewit gets
 # a port on this machine's loopback only, for an SSH tunnel, and users that
 # can read the readings and nothing else. Run again for new passwords.
@@ -723,6 +780,8 @@ main() {
     cloud_remove) do_cloud_remove ;;
     analysis) do_analysis ;;
     analysis_off) do_analysis_off ;;
+    mail) do_mail ;;
+    mail_off) do_mail_off ;;
     uninstall) do_uninstall ;;
   esac
 }

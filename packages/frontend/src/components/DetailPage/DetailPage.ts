@@ -8,6 +8,7 @@ export class DetailPage extends HTMLElement {
   private readonly titleElement = document.createElement("h1");
   private readonly body = document.createElement("div");
   private readonly back = document.createElement("button");
+  private readonly notice = document.createElement("p");
   private returnFocus: HTMLElement | null = null;
   onClose: () => void = () => {};
 
@@ -31,7 +32,10 @@ export class DetailPage extends HTMLElement {
     this.setAttribute("aria-labelledby", "detail-title");
     header.append(this.back, this.titleElement);
     this.body.className = "detail-body";
-    panel.append(header, this.body);
+    this.notice.className = "detail-notice";
+    this.notice.setAttribute("role", "status");
+    this.notice.hidden = true;
+    panel.append(header, this.notice, this.body);
     this.append(panel);
 
     // A tap beside the panel (wide screens) closes it.
@@ -68,9 +72,17 @@ export class DetailPage extends HTMLElement {
     }
   }
 
+  // A line under the title: the server's answer to what was just done.
+  // Empty takes it away.
+  say(message: string): void {
+    this.notice.textContent = message;
+    this.notice.hidden = message === "";
+  }
+
   hide(): void {
     if (this.hidden) return;
     this.hidden = true;
+    this.say("");
     this.body.replaceChildren();
     this.returnFocus?.focus?.();
     this.returnFocus = null;

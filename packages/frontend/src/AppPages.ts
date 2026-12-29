@@ -1,5 +1,7 @@
 import {
+  eventAlerts,
   eventTitle,
+  healthAlerts,
   type AirHistoryMessage,
   type ClientMessage,
   type HomeEvent,
@@ -7,6 +9,7 @@ import {
   type SensorHealthMessage,
 } from "@ruuvi-home/shared";
 import { airSection, hasAir } from "./components/AirSection/AirSection.js";
+import { eventEditSection } from "./components/EventPage/EventEdit.js";
 import {
   eventsSection,
   openEventCount,
@@ -23,10 +26,16 @@ import {
   sensorPageTitle,
   type PageReading,
 } from "./components/SensorPage/SensorPage.js";
+import {
+  renderSettingsPage,
+  type MailSettings,
+} from "./components/SettingsPage/SettingsPage.js";
+import { Notifier } from "./utils/Notifier.js";
 import { Pages, type PageView } from "./utils/Pages.js";
 
 // The pages that open over the dashboard, built from the app's state: a
-// sensor's page and the health page. The dashboard itself stays main.ts's.
+// sensor's page, the health page, the events and the settings. The
+// dashboard itself stays main.ts's.
 
 export interface AppPagesDeps {
   // The app's own maps, read when a page is drawn (keys: lowercase MAC).
@@ -35,6 +44,8 @@ export interface AppPagesDeps {
   readings: ReadonlyMap<string, PageReading>;
   admin: () => { isAdmin: boolean; token: string };
   send: (message: ClientMessage) => void;
+  signIn: (password: string) => void;
+  signOut: () => void;
 }
 
 const nowSeconds = () => Math.floor(Date.now() / 1000);
@@ -47,8 +58,15 @@ export class AppPages {
   private readonly airHistory = new Map<string, AirHistoryMessage>();
   private readonly airAsked = new Map<string, number>();
   private events: HomeEvent[] = [];
+  private mail: MailSettings | null = null;
+  private savingEmail = false;
+  private namesKnown = false;
+  private eventsKnown = false;
 
-  constructor(private readonly deps: AppPagesDeps) {}
+  constructor(
+    private readonly deps: AppPagesDeps,
+    private readonly notifier: Notifier = new Notifier(),
+  ) {}
 
   start(): void {
     this.pages.register("sensor", (mac) =>
@@ -57,6 +75,7 @@ export class AppPages {
     this.pages.register("health", () => this.healthPage());
     this.pages.register("events", () => this.eventsPage());
     this.pages.register("event", (id) => (id ? this.eventPage(id) : null));
+    this.pages.register("settings", () => this.settingsPage());
     document
       .getElementById("health-btn")
       ?.addEventListener("click", () => this.open("health"));
@@ -77,12 +96,15 @@ export class AppPages {
 
   setHealth(message: SensorHealthMessage): void {
     this.health = message;
+    this.notify();
     this.showHealthButton();
     this.refresh();
   }
 
   setEvents(events: HomeEvent[]): void {
     this.events = events;
+    this.eventsKnown = true;
+    this.notify();
     const button = document.getElementById("events-btn");
     if (button) {
       const count = openEventCount(events, nowSeconds());
@@ -94,6 +116,27 @@ export class AppPages {
       );
     }
     this.refresh();
+  }
+
+  // Call once the sensors' names have arrived: a notification names the
+  // sensor, so none is shown before.
+  namesLoaded(): void {
+    this.namesKnown = true;
+    this.notify();
+  }
+
+  private notify(): void {
+    if (!this.namesKnown) return;
+    const { names } = this.deps;
+    if (this.health) {
+      this.notifier.update("health", healthAlerts(this.health.data, names));
+    }
+    if (this.eventsKnown) {
+      this.notifier.update(
+        "events",
+        eventAlerts(this.events, names, nowSeconds()),
+      );
+    }
   }
 
   private eventRowOptions() {
@@ -113,12 +156,72 @@ export class AppPages {
   private eventPage(id: string): PageView | null {
     const event = this.events.find((candidate) => candidate.id === id);
     if (!event) return null;
+    const { isAdmin, token } = this.deps.admin();
     return {
       title: eventTitle(event),
       content: renderEventPage({
         event,
         sensorName: this.displayName(event.sensorMac),
         onOpenSensor: (mac) => this.open("sensor", mac),
+        sections: [
+          eventEditSection({
+            event,
+            isAdmin,
+            onEdit: (edit) =>
+              this.deps.send({
+                type: "updateEvent",
+                id,
+                adminToken: token,
+                ...edit,
+              }),
+          }),
+        ].filter((element) => element !== null),
+      }),
+    };
+  }
+
+  // Where alerts are mailed, as the server told the admin. Null on sign-out.
+  setMailSettings(mail: MailSettings | null): void {
+    this.mail = mail;
+    if (this.savingEmail && mail) {
+      this.say(
+        mail.email
+          ? `Saved. A test mail was sent to ${mail.email}.`
+          : "Saved. No alerts are mailed.",
+      );
+    }
+    this.refresh();
+  }
+
+  // What the server said about the last thing done, on the open page.
+  say(message: string): void {
+    this.savingEmail = false;
+    if (!this.pages.say(message)) console.warn(message);
+  }
+
+  private settingsPage(): PageView {
+    const { isAdmin, token } = this.deps.admin();
+    return {
+      title: "Settings",
+      content: renderSettingsPage({
+        isAdmin,
+        onSignIn: this.deps.signIn,
+        onSignOut: this.deps.signOut,
+        browser: {
+          supported: this.notifier.supported,
+          enabled: this.notifier.enabled,
+        },
+        onBrowser: (on) => {
+          if (on) void this.notifier.enable().then(() => this.refresh());
+          else this.notifier.disable();
+          this.refresh();
+        },
+        mail: this.mail,
+        onEmail: (email) => {
+          this.pages.say("Saving…");
+          this.savingEmail = true;
+          this.deps.send({ type: "setAlertEmail", adminToken: token, email });
+        },
       }),
     };
   }
