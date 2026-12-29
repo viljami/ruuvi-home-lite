@@ -11,8 +11,7 @@ export interface SensorCardConfig {
   // `receivedAt` (epoch ms): when the page got the reading. Its age counts on
   // from there, so a sensor that falls silent does not look fresh.
   reading: SensorReadingWithAge & { receivedAt?: number };
-  sensorIndex: number;
-  colors: string[];
+  color: string; // the sensor's own, the same as its line in the graph
   sensorNames: Map<string, string>;
   isAdmin: boolean;
   isActive?: boolean;
@@ -57,10 +56,7 @@ export class SensorCard extends HTMLElement {
   }
 
   get sensorColor(): string {
-    return (
-      this.config.colors[this.config.sensorIndex % this.config.colors.length] ||
-      "#4a9eff"
-    );
+    return this.config.color;
   }
 
   get displayName(): string {

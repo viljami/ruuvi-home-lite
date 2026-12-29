@@ -28,6 +28,7 @@ import { EdgewitStore } from "./edgewit/edgewit-store.js";
 import { NatsIngester } from "./ingest/nats-ingester.js";
 import { serveCoverage } from "./coverage-service.js";
 import { connectNats } from "./nats-connection.js";
+import { SensorColors } from "./sensor-colors.js";
 import { openSensorNames } from "./sensor-names.js";
 import { BucketPublisher } from "./bucket-publisher.js";
 import { RollupKeeper } from "./rollup/rollup-keeper.js";
@@ -102,7 +103,15 @@ class RuuviServer {
     const sensorService = new SensorService(names);
     const webServer = new WebServer(store, sensorService, loadWebConfig());
     this.webServer = webServer;
-    registerSensorMessages(webServer, sensorService);
+    const { broadcastNames } = registerSensorMessages(webServer, sensorService);
+    const colors = new SensorColors(names, broadcastNames);
+    // Before new readings come in: the sensors already stored, in one go.
+    try {
+      const known = await store.getLatestSensorReadings();
+      await colors.ensure(known.map((reading) => reading.sensorMac));
+    } catch (error) {
+      console.warn("Sensors get their colours as they are heard:", String(error));
+    }
     const buckets = new BucketPublisher(store, webServer);
     buckets.start();
     const ingester = new NatsIngester(this.connection, config, store);
@@ -131,6 +140,7 @@ class RuuviServer {
     await rollups.check();
     rollups.start();
     ingester.on("stored", (reading: ExtendedSensorReading) => {
+      void colors.ensure([reading.sensorMac]);
       buckets.markDirty();
       rollups.onStored(reading.timestamp);
       const age = Math.floor(Date.now() / 1000) - reading.timestamp;

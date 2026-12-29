@@ -9,6 +9,8 @@ import type { MessageHandler } from "./web-server.js";
 
 // The dashboard's messages about sensor names and tags. Every change is
 // the admin's (the service checks the token) and is then sent to everyone.
+// Sensors' colours travel in the same message; the caller sends it again
+// with the returned `broadcastNames` when a new sensor was given one.
 
 export interface MessageServer {
   addHandler(type: string, handler: MessageHandler): void;
@@ -23,7 +25,7 @@ const failure = (message: string): ErrorMessage => ({ type: "error", message });
 export function registerSensorMessages(
   server: MessageServer,
   service: SensorService,
-): void {
+): { broadcastNames: () => Promise<void> } {
   const names = async (): Promise<SensorNamesMessage> => ({
     type: "sensorNames",
     data: await service.getSensorNames(),
@@ -106,4 +108,6 @@ export function registerSensorMessages(
       ),
     ),
   );
+
+  return { broadcastNames };
 }

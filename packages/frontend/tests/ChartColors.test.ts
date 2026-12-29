@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { AggregatedSensorData } from "@ruuvi-home/shared";
+import {
+  UNKNOWN_SENSOR_COLOR,
+  type AggregatedSensorData,
+} from "@ruuvi-home/shared";
 import type { ChartElement } from "../src/components/chart/ChartElement/ChartElement.js";
 
 const drawLine = vi.hoisted(() => vi.fn());
@@ -8,10 +11,12 @@ vi.mock("../src/components/chart/LinePainter.js", async (original) => ({
   drawLine,
 }));
 
-const BLUE = "#4a9eff";
-const RED = "#ff6b6b";
-const GREEN = "#4ecdc4";
 const [A, B, C] = ["aa:01", "aa:02", "aa:03"] as const;
+const COLORS = new Map<string, string>([
+  [A, "#0000ff"],
+  [B, "#ff0000"],
+  [C, "#00ff00"],
+]);
 
 beforeEach(() => {
   vi.stubGlobal(
@@ -33,7 +38,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function chartWith(listed: string[], withData: string[]) {
+async function chartWith(colors: Map<string, string>, withData: string[]) {
   await import("../src/components/chart/ChartElement/ChartElement.js");
   const chart = document.createElement("chart-element") as ChartElement;
   Object.defineProperty(chart, "clientHeight", { value: 600 });
@@ -55,7 +60,7 @@ async function chartWith(listed: string[], withData: string[]) {
     })),
     86400,
   );
-  chart.setSensors(listed);
+  chart.setSensorColors(colors);
   return chart;
 }
 
@@ -73,28 +78,32 @@ function redraw(action: () => void) {
 }
 
 it.each([
-  { name: "every sensor has data", data: [A, B, C], mac: C, color: GREEN },
-  { name: "an earlier sensor has none", data: [B, C], mac: B, color: RED },
-  { name: "two earlier sensors have none", data: [C], mac: C, color: GREEN },
+  { name: "every sensor has data", data: [A, B, C] },
+  { name: "the first sensor has none", data: [B, C] },
+  { name: "only one sensor has data", data: [C] },
 ])(
-  "highlights a line in its card's colour when $name",
-  async ({ data, mac, color }) => {
-    const chart = await chartWith([A, B, C], data);
-    expect(redraw(() => chart.setHoveredSensor(mac)).wide).toEqual([color]);
-    chart.setHoveredSensor(null);
-    expect(redraw(() => chart.toggleSensor(mac)).wide).toEqual([color]);
+  "draws each line in its sensor's own colour when $name",
+  async ({ data }) => {
+    const chart = await chartWith(COLORS, data);
+    for (const mac of data) {
+      const color = COLORS.get(mac);
+      expect(redraw(() => chart.setHoveredSensor(mac)).wide).toEqual([color]);
+      chart.setHoveredSensor(null);
+      expect(redraw(() => chart.toggleSensor(mac)).wide).toEqual([color]);
+      chart.toggleSensor(mac);
+    }
   },
 );
 
-it("highlights no line for a listed sensor without data", async () => {
-  const chart = await chartWith([A, B, C], [B, C]);
+it("highlights no line for a sensor without data", async () => {
+  const chart = await chartWith(COLORS, [B, C]);
   expect(redraw(() => chart.setHoveredSensor(A)).wide).toEqual([]);
 });
 
-it("gives a sensor that is not listed a colour after the listed ones", async () => {
-  const chart = await chartWith([B, C], [A, B, C]);
-  expect(redraw(() => chart.setHoveredSensor(A))).toEqual({
-    all: [BLUE, GREEN, RED].sort(),
-    wide: [GREEN],
-  });
+it("draws a line gray until its sensor's colour is known", async () => {
+  const chart = await chartWith(new Map(), [B]);
+  expect(redraw(() => chart.setHoveredSensor(null)).all).toEqual([
+    UNKNOWN_SENSOR_COLOR,
+  ]);
+  expect(redraw(() => chart.setSensorColors(COLORS)).all).toEqual(["#ff0000"]);
 });

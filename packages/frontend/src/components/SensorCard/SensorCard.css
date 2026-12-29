@@ -26,7 +26,8 @@ sensor-card {
   position: relative; /* For absolute positioning of color indicator */
 }
 
-/* Color indicator on the left edge */
+/* Color indicator on the left edge: never dimmed, so that it is the same
+   color as the sensor's line in the graph */
 sensor-card::before {
   content: "";
   position: absolute;
@@ -37,13 +38,6 @@ sensor-card::before {
   background-color: var(--sensor-color, var(--color-primary));
   border-top-left-radius: var(--border-radius-sm);
   border-bottom-left-radius: var(--border-radius-sm);
-  opacity: var(--opacity-high);
-  transition: opacity var(--transition-fast) ease;
-}
-
-/* Brighten color indicator on hover */
-sensor-card:hover::before {
-  opacity: 1;
 }
 
 /* ======= Content Layout ======= */
@@ -142,7 +136,6 @@ sensor-card.sensor-active {
 /* Make color indicator more prominent when active */
 sensor-card.sensor-active::before {
   width: var(--space-xs);
-  opacity: 1;
 }
 
 /* Add right edge indicator for active sensors */
@@ -157,16 +150,7 @@ sensor-card.sensor-active::after {
   opacity: var(--opacity-high);
 }
 
-/* Offline state */
-sensor-card.sensor-offline {
-  opacity: var(--opacity-high);
-}
-
-/* Dim the color indicator for offline sensors */
-sensor-card.sensor-offline::before {
-  opacity: var(--opacity-medium);
-}
-
+/* Offline state: the values are dimmed, not the color indicator */
 sensor-card.sensor-offline .sensor-temp,
 sensor-card.sensor-offline .sensor-humidity,
 sensor-card.sensor-offline .sensor-mac {

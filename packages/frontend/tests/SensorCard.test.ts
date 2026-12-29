@@ -8,7 +8,6 @@ describe("SensorCard", () => {
   let mockSensorNames: Map<string, string>;
   let mockOnHover: ReturnType<typeof vi.fn>;
   let mockOnEditName: ReturnType<typeof vi.fn>;
-  let colors: string[];
 
   beforeEach(() => {
     mockReading = {
@@ -22,7 +21,6 @@ describe("SensorCard", () => {
     mockSensorNames = new Map();
     mockOnHover = vi.fn();
     mockOnEditName = vi.fn();
-    colors = ["#ff0000", "#00ff00", "#0000ff"];
 
     // Mock Date.now for consistent testing
     vi.spyOn(Date, "now").mockReturnValue(1000000000000); // Fixed timestamp
@@ -36,8 +34,7 @@ describe("SensorCard", () => {
     it("should create SensorCard with required properties", () => {
       const card = new SensorCard({
         reading: mockReading,
-        sensorIndex: 0,
-        colors: colors,
+        color: "#ff0000",
         sensorNames: mockSensorNames,
         isAdmin: false,
         onHover: mockOnHover,
@@ -53,30 +50,17 @@ describe("SensorCard", () => {
   });
 
   describe("sensorColor", () => {
-    it("should return correct color based on sensor index", () => {
+    it("is the colour the sensor was given", () => {
       const card = new SensorCard({
         reading: mockReading,
-        sensorIndex: 1,
-        colors: colors,
+        color: "#00ff00",
         sensorNames: mockSensorNames,
         isAdmin: false,
         onHover: mockOnHover,
         onEditName: mockOnEditName,
       });
       expect(card.sensorColor).toBe("#00ff00");
-    });
-
-    it("should wrap around colors array", () => {
-      const card = new SensorCard({
-        reading: mockReading,
-        sensorIndex: 5,
-        colors: colors,
-        sensorNames: mockSensorNames,
-        isAdmin: false,
-        onHover: mockOnHover,
-        onEditName: mockOnEditName,
-      });
-      expect(card.sensorColor).toBe("#0000ff"); // 5 % 3 = 2
+      expect(card.style.getPropertyValue("--sensor-color")).toBe("#00ff00");
     });
   });
 
@@ -85,8 +69,7 @@ describe("SensorCard", () => {
       mockSensorNames.set("AA:BB:CC:DD:EE:FF", "Living Room");
       const card = new SensorCard({
         reading: mockReading,
-        sensorIndex: 0,
-        colors: colors,
+        color: "#ff0000",
         sensorNames: mockSensorNames,
         isAdmin: false,
         onHover: mockOnHover,
@@ -98,8 +81,7 @@ describe("SensorCard", () => {
     it("should return truncated MAC address when no custom name", () => {
       const card = new SensorCard({
         reading: mockReading,
-        sensorIndex: 0,
-        colors: colors,
+        color: "#ff0000",
         sensorNames: mockSensorNames,
         isAdmin: false,
         onHover: mockOnHover,
@@ -114,8 +96,7 @@ describe("SensorCard", () => {
       mockReading.secondsAgo = 120; // 2 minutes
       const card = new SensorCard({
         reading: mockReading,
-        sensorIndex: 0,
-        colors: colors,
+        color: "#ff0000",
         sensorNames: mockSensorNames,
         isAdmin: false,
         onHover: mockOnHover,
@@ -128,8 +109,7 @@ describe("SensorCard", () => {
       mockReading.secondsAgo = 360; // 6 minutes
       const card = new SensorCard({
         reading: mockReading,
-        sensorIndex: 0,
-        colors: colors,
+        color: "#ff0000",
         sensorNames: mockSensorNames,
         isAdmin: false,
         onHover: mockOnHover,
@@ -148,8 +128,7 @@ describe("SensorCard", () => {
 
       const card = new SensorCard({
         reading: readingWithoutSecondsAgo,
-        sensorIndex: 0,
-        colors: colors,
+        color: "#ff0000",
         sensorNames: mockSensorNames,
         isAdmin: false,
         onHover: mockOnHover,
@@ -194,8 +173,7 @@ describe("SensorCard", () => {
     beforeEach(() => {
       card = new SensorCard({
         reading: mockReading,
-        sensorIndex: 0,
-        colors: colors,
+        color: "#ff0000",
         sensorNames: mockSensorNames,
         isAdmin: false,
         onHover: mockOnHover,
@@ -222,8 +200,7 @@ describe("SensorCard", () => {
       const readingWithoutHumidity = { ...mockReading, humidity: null };
       const cardWithoutHumidity = new SensorCard({
         reading: readingWithoutHumidity,
-        sensorIndex: 0,
-        colors: colors,
+        color: "#ff0000",
         sensorNames: mockSensorNames,
         isAdmin: false,
         onHover: mockOnHover,
@@ -244,8 +221,7 @@ describe("SensorCard", () => {
       const oldReading = { ...mockReading, secondsAgo: 360 }; // 6 minutes old
       const cardWithAge = new SensorCard({
         reading: oldReading,
-        sensorIndex: 0,
-        colors: colors,
+        color: "#ff0000",
         sensorNames: mockSensorNames,
         isAdmin: false,
         onHover: mockOnHover,
@@ -278,8 +254,7 @@ describe("SensorCard", () => {
       const offlineReading = { ...mockReading, secondsAgo: 400 };
       const offlineCard = new SensorCard({
         reading: offlineReading,
-        sensorIndex: 0,
-        colors: colors,
+        color: "#ff0000",
         sensorNames: mockSensorNames,
         isAdmin: false,
         onHover: mockOnHover,
@@ -292,8 +267,7 @@ describe("SensorCard", () => {
     it("should make MAC clickable for admin users", () => {
       const adminCard = new SensorCard({
         reading: mockReading,
-        sensorIndex: 0,
-        colors: colors,
+        color: "#ff0000",
         sensorNames: mockSensorNames,
         isAdmin: true,
         onHover: mockOnHover,
@@ -326,8 +300,7 @@ describe("SensorCard", () => {
     beforeEach(() => {
       card = new SensorCard({
         reading: mockReading,
-        sensorIndex: 0,
-        colors: colors,
+        color: "#ff0000",
         sensorNames: mockSensorNames,
         isAdmin: true,
         onHover: mockOnHover,
@@ -372,8 +345,7 @@ describe("SensorCard", () => {
     it("should not make MAC clickable for non-admin users", () => {
       const nonAdminCard = new SensorCard({
         reading: mockReading,
-        sensorIndex: 0,
-        colors: colors,
+        color: "#ff0000",
         sensorNames: mockSensorNames,
         isAdmin: false,
         onHover: mockOnHover,
@@ -394,8 +366,7 @@ describe("SensorCard", () => {
     beforeEach(() => {
       card = new SensorCard({
         reading: mockReading,
-        sensorIndex: 0,
-        colors: colors,
+        color: "#ff0000",
         sensorNames: mockSensorNames,
         isAdmin: false,
         onHover: mockOnHover,
@@ -439,8 +410,7 @@ describe("SensorCard", () => {
       const readingWithoutHumidity = { ...mockReading, humidity: null };
       const cardNoHumidity = new SensorCard({
         reading: readingWithoutHumidity,
-        sensorIndex: 0,
-        colors: colors,
+        color: "#ff0000",
         sensorNames: mockSensorNames,
         isAdmin: false,
         onHover: mockOnHover,
@@ -547,8 +517,7 @@ describe("SensorCard", () => {
     it("should remove element from DOM", () => {
       const card = new SensorCard({
         reading: mockReading,
-        sensorIndex: 0,
-        colors: colors,
+        color: "#ff0000",
         sensorNames: mockSensorNames,
         isAdmin: false,
         onHover: mockOnHover,
@@ -566,8 +535,7 @@ describe("SensorCard", () => {
     it("should handle destroy when element is not in DOM", () => {
       const card = new SensorCard({
         reading: mockReading,
-        sensorIndex: 0,
-        colors: colors,
+        color: "#ff0000",
         sensorNames: mockSensorNames,
         isAdmin: false,
         onHover: mockOnHover,
@@ -581,8 +549,7 @@ describe("SensorCard", () => {
     it("should clean up event listeners on disconnectedCallback", () => {
       const card = new SensorCard({
         reading: mockReading,
-        sensorIndex: 0,
-        colors: colors,
+        color: "#ff0000",
         sensorNames: mockSensorNames,
         isAdmin: false,
         onHover: mockOnHover,
@@ -603,8 +570,7 @@ describe("SensorCard", () => {
     const card = (reading: SensorReadingWithAge) =>
       new SensorCard({
         reading,
-        sensorIndex: 0,
-        colors,
+        color: "#ff0000",
         sensorNames: mockSensorNames,
         isAdmin: false,
         onHover: mockOnHover,
@@ -644,8 +610,7 @@ describe("SensorCard problems", () => {
   const card = (problems?: string[]) =>
     new SensorCard({
       reading,
-      sensorIndex: 0,
-      colors: ["#f00"],
+      color: "#f00",
       sensorNames: new Map(),
       isAdmin: false,
       onHover: () => {},
@@ -673,8 +638,7 @@ describe("SensorCard problems", () => {
     const onClick = vi.fn();
     const element = new SensorCard({
       reading,
-      sensorIndex: 0,
-      colors: ["#f00"],
+      color: "#f00",
       sensorNames: new Map(),
       isAdmin: false,
       onHover: () => {},
