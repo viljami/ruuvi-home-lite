@@ -8,7 +8,7 @@ export class TimeRangePicker {
   private readonly buttons: HTMLElement[];
 
   constructor(
-    container: HTMLElement,
+    private readonly container: HTMLElement,
     private readonly select: HTMLSelectElement,
     private readonly onPick: (range: TimeRange) => void,
   ) {
@@ -26,6 +26,14 @@ export class TimeRangePicker {
       button.addEventListener("click", () => this.pick(button.dataset.range));
     }
     this.select.addEventListener("change", () => this.pick(this.select.value));
+  }
+
+  // Shows on the picked window that its data is on the way.
+  setLoading(loading: boolean): void {
+    for (const element of [this.container, this.select.parentElement]) {
+      if (loading) element?.setAttribute("aria-busy", "true");
+      else element?.removeAttribute("aria-busy");
+    }
   }
 
   private pick(range: string | undefined): void {

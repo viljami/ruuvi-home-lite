@@ -68,6 +68,7 @@ class RuuviApp {
   private chartElement: ChartElement | null = null;
   private readonly metrics = new MetricSelection();
   private metricChips: MetricChips | null = null;
+  private timeRangePicker: TimeRangePicker | null = null;
   private viewportManager: ViewportManager;
   private themeService: ThemeService;
   public unsubscribeResize: (() => void) | null = null;
@@ -140,6 +141,8 @@ class RuuviApp {
     if (this.chartElement) {
       this.chartElement.setStatus(status);
     }
+    // Every connect asks for the window again; without one nothing loads.
+    this.timeRangePicker?.setLoading(status === "connected");
   }
 
   private handleServerMessage(message: ServerMessage): void {
@@ -188,6 +191,9 @@ class RuuviApp {
         this.pages.setMailSettings(message);
         break;
       case "error":
+        if (message.timeRange === this.currentTimeRange) {
+          this.timeRangePicker?.setLoading(false);
+        }
         this.pages.say(message.message);
         break;
       default:
@@ -208,6 +214,7 @@ class RuuviApp {
       this.chartElement.setTimeRange(message.timeRange);
       this.chartElement.updateData(message.data, message.rangeSeconds);
       this.syncMetricChips();
+      this.timeRangePicker?.setLoading(false);
     }
   }
 
@@ -331,7 +338,9 @@ class RuuviApp {
     const ranges = document.querySelector<HTMLElement>(".time-range-controls");
     const select = document.getElementById("time-range-select");
     if (ranges && select instanceof HTMLSelectElement) {
-      new TimeRangePicker(ranges, select, (range) => this.pickRange(range));
+      this.timeRangePicker = new TimeRangePicker(ranges, select, (range) =>
+        this.pickRange(range),
+      );
     }
 
     // Admin button
@@ -381,6 +390,7 @@ class RuuviApp {
   private pickRange(range: TimeRange): void {
     this.currentTimeRange = range;
     this.wsManager.send({ type: "getData", timeRange: range });
+    this.timeRangePicker?.setLoading(this.wsManager.isConnected);
     this.chartElement?.setTimeRange(range);
   }
 
