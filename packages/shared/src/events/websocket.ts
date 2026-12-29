@@ -8,6 +8,7 @@ import {
 import type { HealthReport } from "../health/sensor-health.js";
 import type { AirPoint } from "../derived/air-days.js";
 import type { EventStatus, HomeEvent } from "../home-events/home-event.js";
+import type { HeatingReport } from "../heating/heating.js";
 
 // Base message interface
 export interface BaseMessage {
@@ -91,7 +92,13 @@ export interface SetAlertEmailMessage extends BaseMessage {
   email: string; // empty: no mail
 }
 
+// What the readings say about heating (shared/heating).
+export interface GetHeatingMessage extends BaseMessage {
+  type: "getHeating";
+}
+
 export type ClientMessage =
+  | GetHeatingMessage
   | UpdateEventMessage
   | GetAlertSettingsMessage
   | SetAlertEmailMessage
@@ -203,7 +210,14 @@ export interface AlertSettingsMessage extends BaseMessage {
   mailReady: boolean;
 }
 
+// Null while no sensor is tagged outdoor.
+export interface HeatingMessage extends BaseMessage {
+  type: "heating";
+  data: HeatingReport | null;
+}
+
 export type ServerMessage =
+  | HeatingMessage
   | AlertSettingsMessage
   | HistoricalDataMessage
   | SensorDataMessage
@@ -245,6 +259,7 @@ export function isServerMessage(
     "airHistory",
     "events",
     "alertSettings",
+    "heating",
     "error",
   ].includes(message.type);
 }

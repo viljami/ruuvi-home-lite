@@ -39,6 +39,11 @@ describe("applyEventEdit", () => {
     });
   });
 
+  it("keeps a name on one line", () => {
+    const edited = applyEventEdit(event, { label: "Sauna\r\nBcc: x@y.org" }, 1);
+    expect(edited).toMatchObject({ label: "Sauna Bcc: x@y.org" });
+  });
+
   it("changes only what the edit names", () => {
     const named = { ...event, label: "Window", cause: "airing" };
     expect(applyEventEdit(named, { note: "left open" }, 1)).toEqual({
