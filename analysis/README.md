@@ -101,6 +101,9 @@ One document per reading in `ruuvi-readings`:
 Sensor names live in the app, not in the index: filter by `sensorMac` (the
 address is on each sensor's page in the app). `ruuvi-hourly` holds the
 hourly summaries the app's week, month and year views read.
+`ruuvi-events` holds the unusual readings the app has marked, one document
+per event: `sensorMac`, `kind` (`climate` or `air`), `start`, `end`, `score`
+and, once named in the app, `label`, `cause`, `note` and `status`.
 
 Edgewit also answers SQL and PPL, for example from a terminal on the PC or
 Mac while the tunnel is open:

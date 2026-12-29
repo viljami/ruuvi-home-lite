@@ -19,6 +19,13 @@ import {
   splitAtGaps,
   type LinePoint,
 } from "../LinePainter.js";
+import {
+  drawMarkers,
+  markerAt,
+  placeMarkers,
+  type EventMarker,
+  type PlacedMarker,
+} from "../EventMarkers.js";
 import type {
   AirLaneKey,
   AirMetricInfo,
@@ -72,6 +79,8 @@ export class ChartElement extends HTMLElement {
   // under the lines: those that are on and that some sensor has.
   private selection: MetricSelection | null = null;
   private airLanes: AirMetricInfo[] = [];
+  private eventMarkers: readonly EventMarker[] = [];
+  private placedMarkers: PlacedMarker[] = [];
 
   // Configuration
   private config: ChartElementConfig = {
@@ -289,7 +298,18 @@ export class ChartElement extends HTMLElement {
   /**
    * Event handler for canvas clicks
    */
-  private handleCanvasClick(_e: MouseEvent): void {
+  private handleCanvasClick(e: MouseEvent): void {
+    // An event's marker first: it opens the event's page.
+    const box = this.canvas?.getBoundingClientRect();
+    const eventId = box
+      ? markerAt(this.placedMarkers, e.clientX - box.left, e.clientY - box.top)
+      : null;
+    if (eventId) {
+      this.dispatchEvent(
+        new CustomEvent("event-opened", { bubbles: true, detail: { eventId } }),
+      );
+      return;
+    }
     // Use the tracked hovered sensor
     if (this.hoveredSensor) {
       this.toggleSensor(this.hoveredSensor);
@@ -724,6 +744,42 @@ export class ChartElement extends HTMLElement {
     });
 
     this.drawAir(sortedSensors);
+    this.drawEvents(sortedSensors);
+  }
+
+  /**
+   * The home's events, as markers along the top of the plot.
+   */
+  setEvents(markers: readonly EventMarker[]): void {
+    this.eventMarkers = markers;
+    this.drawChart();
+  }
+
+  private drawEvents(sortedSensors: string[]): void {
+    if (!this.ctx) return;
+    const { padding, width } = this.chartConfig;
+    const chartWidth = width - padding.left - padding.right;
+    const span = this.timeBounds.maxX - this.timeBounds.minX;
+    this.placedMarkers =
+      span > 0
+        ? placeMarkers(this.eventMarkers, {
+            left: padding.left,
+            right: width - padding.right,
+            y: padding.top - 8,
+            x: (timestamp) =>
+              padding.left +
+              ((timestamp - this.timeBounds.minX) / span) * chartWidth,
+            colorOf: (mac) => {
+              const index = sortedSensors.indexOf(mac);
+              return index === -1 ? null : this.sensorColor(index);
+            },
+          })
+        : [];
+    drawMarkers(
+      this.ctx,
+      this.placedMarkers,
+      this.themeService.isDarkMode() ? "#1a1a1a" : "#ffffff",
+    );
   }
 
   // The Air strip, under the plot, with each sensor's colour and the same

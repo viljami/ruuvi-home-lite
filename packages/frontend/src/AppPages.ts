@@ -1,10 +1,18 @@
-import type {
-  AirHistoryMessage,
-  ClientMessage,
-  SensorHealth,
-  SensorHealthMessage,
+import {
+  eventTitle,
+  type AirHistoryMessage,
+  type ClientMessage,
+  type HomeEvent,
+  type SensorHealth,
+  type SensorHealthMessage,
 } from "@ruuvi-home/shared";
 import { airSection, hasAir } from "./components/AirSection/AirSection.js";
+import {
+  eventsSection,
+  openEventCount,
+  renderEventPage,
+  renderEventsPage,
+} from "./components/EventPage/EventPage.js";
 import {
   healthSection,
   problemCount,
@@ -38,6 +46,7 @@ export class AppPages {
   private health: SensorHealthMessage | null = null;
   private readonly airHistory = new Map<string, AirHistoryMessage>();
   private readonly airAsked = new Map<string, number>();
+  private events: HomeEvent[] = [];
 
   constructor(private readonly deps: AppPagesDeps) {}
 
@@ -46,9 +55,14 @@ export class AppPages {
       mac ? this.sensorPage(mac.toLowerCase()) : null,
     );
     this.pages.register("health", () => this.healthPage());
+    this.pages.register("events", () => this.eventsPage());
+    this.pages.register("event", (id) => (id ? this.eventPage(id) : null));
     document
       .getElementById("health-btn")
       ?.addEventListener("click", () => this.open("health"));
+    document
+      .getElementById("events-btn")
+      ?.addEventListener("click", () => this.open("events"));
     this.pages.start();
   }
 
@@ -65,6 +79,48 @@ export class AppPages {
     this.health = message;
     this.showHealthButton();
     this.refresh();
+  }
+
+  setEvents(events: HomeEvent[]): void {
+    this.events = events;
+    const button = document.getElementById("events-btn");
+    if (button) {
+      const count = openEventCount(events, nowSeconds());
+      button.hidden = count === 0;
+      button.textContent = `◆ ${count}`;
+      button.setAttribute(
+        "aria-label",
+        `Unusual readings: ${count} open event${count === 1 ? "" : "s"}`,
+      );
+    }
+    this.refresh();
+  }
+
+  private eventRowOptions() {
+    return {
+      nameOf: (mac: string) => this.displayName(mac),
+      onOpen: (id: string) => this.open("event", id),
+    };
+  }
+
+  private eventsPage(): PageView {
+    return {
+      title: "Unusual readings",
+      content: renderEventsPage(this.events, this.eventRowOptions()),
+    };
+  }
+
+  private eventPage(id: string): PageView | null {
+    const event = this.events.find((candidate) => candidate.id === id);
+    if (!event) return null;
+    return {
+      title: eventTitle(event),
+      content: renderEventPage({
+        event,
+        sensorName: this.displayName(event.sensorMac),
+        onOpenSensor: (mac) => this.open("sensor", mac),
+      }),
+    };
   }
 
   setAirHistory(message: AirHistoryMessage): void {
@@ -138,6 +194,7 @@ export class AppPages {
       isAdmin,
       sections: [
         this.airSectionOf(sensorMac),
+        eventsSection(this.events, sensorMac, this.eventRowOptions()),
         health ? healthSection(health, nowSeconds()) : null,
       ].filter((element) => element !== null),
       onRename: (customName: string) =>
