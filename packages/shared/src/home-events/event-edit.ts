@@ -52,7 +52,8 @@ export function applyEventEdit(
 
   if (label !== undefined) {
     if (typeof label !== "string") return "The name must be text";
-    const text = label.trim();
+    // One line: the name goes into lists, titles and a mail's subject.
+    const text = label.replace(/\s+/g, " ").trim();
     if (text.length > MAX_LABEL_LENGTH) {
       return `The name can be ${MAX_LABEL_LENGTH} characters at most`;
     }
