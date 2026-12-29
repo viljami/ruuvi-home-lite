@@ -270,6 +270,14 @@ a window open and so on), give it a name and a note if you like, and mark it
 resolved. A resolved event stays in the list and in the graph, as a hollow
 diamond, and no longer counts in the header.
 
+Some events are unusual to the detector and no news to you: the sauna heats
+up every Friday. Open one such event, pick its cause and turn on **Expect
+this from this sensor**. From then on, new events of that kind (climate or
+air) from that sensor are marked resolved as they are found, with that
+cause, and no alert is sent for them. They still show in the graph and in
+the list, so a sauna that heats up on a Tuesday night is there to see. The
+same button turns it off again.
+
 ### Alerts
 
 The dashboard itself is the first place that tells: the `◆` and `⚠` buttons

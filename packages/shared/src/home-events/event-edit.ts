@@ -76,8 +76,10 @@ export function applyEventEdit(
   if (status !== undefined) {
     if (status !== "open" && status !== "resolved") return "Unknown status";
     next.status = status;
-    if (status === "open") delete next.resolvedAt;
-    else next.resolvedAt ??= now;
+    if (status === "open") {
+      delete next.resolvedAt;
+      delete next.expected;
+    } else next.resolvedAt ??= now;
   }
   return next;
 }

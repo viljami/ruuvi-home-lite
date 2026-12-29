@@ -1,4 +1,4 @@
-import type { ExtendedSensorReading } from "@ruuvi-home/shared";
+import { applyMute, type ExtendedSensorReading } from "@ruuvi-home/shared";
 import type { NatsConnection } from "@nats-io/transport-node";
 import { WebServer } from "./web-server.js";
 import { SensorService } from "./sensor-service.js";
@@ -8,7 +8,11 @@ import { AlertService } from "./alerts/alert-service.js";
 import { createMailer } from "./alerts/mailer.js";
 import { AnomalyService, EVENTS_INDEX } from "./anomaly/anomaly-service.js";
 import { DetectorKeeper } from "./anomaly/detectors.js";
-import { registerEventMessages } from "./anomaly/event-messages.js";
+import {
+  MuteKeeper,
+  eventsMessage,
+  registerEventMessages,
+} from "./anomaly/event-messages.js";
 import { openAnomalyState } from "./anomaly/nats-events.js";
 import { registerSensorMessages } from "./sensor-messages.js";
 import {
@@ -178,6 +182,7 @@ class RuuviServer {
         ),
     );
 
+    const mutes = new MuteKeeper(anomalyState.mutes);
     const edgewitClient = new EdgewitClient(config.edgewit);
     const anomalies = new AnomalyService(
       edgewitClient,
@@ -192,12 +197,16 @@ class RuuviServer {
         eventsIndex: EVENTS_INDEX,
         idle: () => ingester.caughtUp() && backfill.status.state !== "running",
         onChange: (events) => {
-          webServer.broadcast({ type: "events", data: events });
+          void eventsMessage(events, mutes).then((message) =>
+            webServer.broadcast(message),
+          );
           void alerts.onEvents(events);
         },
+        prepare: async (event) =>
+          applyMute(event, await mutes.current(), Math.floor(Date.now() / 1000)),
       },
     );
-    registerEventMessages(webServer, anomalies, isAdmin);
+    registerEventMessages(webServer, anomalies, mutes, isAdmin);
     anomalies.start();
 
     webServer.setHealthCheck(async () => {

@@ -7,7 +7,12 @@ import {
 } from "../types/sensor.js";
 import type { HealthReport } from "../health/sensor-health.js";
 import type { AirPoint } from "../derived/air-days.js";
-import type { EventStatus, HomeEvent } from "../home-events/home-event.js";
+import type {
+  EventKind,
+  EventStatus,
+  HomeEvent,
+} from "../home-events/home-event.js";
+import type { EventMute } from "../home-events/event-mute.js";
 import type { HeatingReport } from "../heating/heating.js";
 
 // Base message interface
@@ -80,6 +85,17 @@ export interface UpdateEventMessage extends BaseMessage {
   status?: EventStatus;
 }
 
+// The admin expects, or no longer expects, one kind of event from one
+// sensor (home-events/event-mute).
+export interface SetEventMuteMessage extends BaseMessage {
+  type: "setEventMute";
+  adminToken: string;
+  sensorMac: string;
+  kind: EventKind;
+  muted: boolean;
+  cause?: string;
+}
+
 // Where alerts are mailed: the admin's to read and to set.
 export interface GetAlertSettingsMessage extends BaseMessage {
   type: "getAlertSettings";
@@ -98,6 +114,7 @@ export interface GetHeatingMessage extends BaseMessage {
 }
 
 export type ClientMessage =
+  | SetEventMuteMessage
   | GetHeatingMessage
   | UpdateEventMessage
   | GetAlertSettingsMessage
@@ -179,6 +196,8 @@ export interface SensorNameDeletedMessage extends BaseMessage {
 export interface EventsMessage extends BaseMessage {
   type: "events";
   data: HomeEvent[]; // oldest first
+  // Which events the admin expects.
+  muted?: EventMute[];
 }
 
 export interface AirHistoryMessage extends BaseMessage {

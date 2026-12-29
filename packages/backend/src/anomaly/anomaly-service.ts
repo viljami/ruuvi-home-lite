@@ -65,6 +65,9 @@ export interface AnomalyOptions {
   // detectors would learn from a moving past.
   idle: () => boolean;
   onChange: (events: HomeEvent[], created: HomeEvent[]) => void;
+  // A last word on an event that was just found, such as resolving one the
+  // home expects.
+  prepare?: (event: HomeEvent) => Promise<HomeEvent>;
   now?: () => number; // seconds
 }
 
@@ -176,7 +179,12 @@ export class AnomalyService {
     const kept = events.slice(-MAX_EVENTS);
     const fresh = created.filter((event) => kept.includes(event));
     if (fresh.length + changed.length === 0) return;
-    for (const event of fresh) await this.addUsual(event);
+    for (const event of fresh) {
+      await this.addUsual(event);
+      if (this.options.prepare) {
+        Object.assign(event, await this.options.prepare(event));
+      }
+    }
     await this.save(kept, [...fresh, ...changed]);
     this.options.onChange(this.events ?? [], fresh);
   }
