@@ -160,6 +160,9 @@ class RuuviApp {
         this.pages.setHealth(message);
         this.renderLatestReadings();
         break;
+      case "airHistory":
+        this.pages.setAirHistory(message);
+        break;
       default:
         console.warn("Unknown message type received:", message);
     }

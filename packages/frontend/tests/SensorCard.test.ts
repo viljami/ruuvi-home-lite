@@ -615,11 +615,11 @@ describe("SensorCard", () => {
       expect(card(mockReading).querySelector(".sensor-air")).toBeNull();
     });
 
-    it("shows CO2 and PM2.5 before the name, coloured by the CO2 level", () => {
+    it("shows CO2 and PM2.5 before the name, with the grade when it is worse than good", () => {
       const element = card({ ...mockReading, co2: 1600, pm25: 12.3 });
       const air = element.querySelector<HTMLElement>(".sensor-air")!;
-      expect(air.textContent).toBe("CO₂ 1600 · PM2.5 12.3");
-      expect(air.dataset.co2).toBe("high");
+      expect(air.textContent).toBe("Poor · CO₂ 1600 · PM2.5 12.3");
+      expect(air.dataset.grade).toBe("poor");
       expect(air.nextElementSibling?.className).toBe("sensor-mac");
     });
 
@@ -627,8 +627,8 @@ describe("SensorCard", () => {
       const element = card({ ...mockReading, co2: 600 });
       element.update({ reading: { ...mockReading, co2: 1100 } });
       const air = element.querySelector<HTMLElement>(".sensor-air")!;
-      expect(air.textContent).toBe("CO₂ 1100");
-      expect(air.dataset.co2).toBe("elevated");
+      expect(air.textContent).toBe("Fair · CO₂ 1100");
+      expect(air.dataset.grade).toBe("fair");
     });
   });
 });

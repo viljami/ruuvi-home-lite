@@ -19,7 +19,11 @@ import {
   splitAtGaps,
   type LinePoint,
 } from "../LinePainter.js";
-import type { AirMetricInfo, MetricSelection } from "../ChartMetrics.js";
+import type {
+  AirLaneKey,
+  AirMetricInfo,
+  MetricSelection,
+} from "../ChartMetrics.js";
 import {
   AIR_STRIP_GAP,
   airStripHeight,
@@ -415,12 +419,13 @@ export class ChartElement extends HTMLElement {
   /**
    * The Air values that any sensor in the chart has.
    */
-  availableAirMetrics(): Set<AirNumber> {
-    const found = new Set<AirNumber>();
+  availableAirMetrics(): Set<AirLaneKey> {
+    const found = new Set<AirLaneKey>();
     this.data.forEach((points) =>
-      points.forEach((p) =>
-        Object.keys(p.air ?? {}).forEach((k) => found.add(k as AirNumber)),
-      ),
+      points.forEach((p) => {
+        Object.keys(p.air ?? {}).forEach((k) => found.add(k as AirNumber));
+        if (p.airScore !== undefined) found.add("airScore");
+      }),
     );
     return found;
   }
@@ -907,6 +912,7 @@ export class ChartElement extends HTMLElement {
     this.ctx.textAlign = "center";
     this.ctx.textBaseline = "top";
 
+    let lastLabelEnd = -Infinity;
     timeBoundaries.forEach((timestamp) => {
       // Calculate x position based on timestamp
       const x =
@@ -915,9 +921,12 @@ export class ChartElement extends HTMLElement {
           (this.timeBounds.maxX - this.timeBounds.minX)) *
           chartWidth;
 
-      // Only draw if within chart area
+      // Only draw if within chart area, and clear of the label before it
       if (x >= padding.left && x <= width - padding.right) {
         const label = TimeFormatter.formatTimeLabel(timestamp, this.timeRange);
+        const half = (this.ctx?.measureText(label).width ?? 0) / 2;
+        if (x - half < lastLabelEnd + 6) return;
+        lastLabelEnd = x + half;
         this.ctx?.fillText(label, x, height - padding.bottom + 5);
       }
     });

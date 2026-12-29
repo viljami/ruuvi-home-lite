@@ -1,8 +1,10 @@
 import type {
+  AirHistoryMessage,
   ClientMessage,
   SensorHealth,
   SensorHealthMessage,
 } from "@ruuvi-home/shared";
+import { airSection, hasAir } from "./components/AirSection/AirSection.js";
 import {
   healthSection,
   problemCount,
@@ -28,10 +30,14 @@ export interface AppPagesDeps {
 }
 
 const nowSeconds = () => Math.floor(Date.now() / 1000);
+// A sensor's week of air quality is asked for again after this long.
+const AIR_HISTORY_SECONDS = 300;
 
 export class AppPages {
   private readonly pages = new Pages();
   private health: SensorHealthMessage | null = null;
+  private readonly airHistory = new Map<string, AirHistoryMessage>();
+  private readonly airAsked = new Map<string, number>();
 
   constructor(private readonly deps: AppPagesDeps) {}
 
@@ -59,6 +65,23 @@ export class AppPages {
     this.health = message;
     this.showHealthButton();
     this.refresh();
+  }
+
+  setAirHistory(message: AirHistoryMessage): void {
+    this.airHistory.set(message.sensorMac, message);
+    this.refresh();
+  }
+
+  // A Ruuvi Air's section; asks the server for its week when that is old.
+  private airSectionOf(sensorMac: string): HTMLElement | null {
+    const reading = this.deps.readings.get(sensorMac);
+    if (!reading || !hasAir(reading)) return null;
+    const asked = this.airAsked.get(sensorMac) ?? 0;
+    if (nowSeconds() - asked > AIR_HISTORY_SECONDS) {
+      this.airAsked.set(sensorMac, nowSeconds());
+      this.deps.send({ type: "getAirHistory", sensorMac });
+    }
+    return airSection(reading, this.airHistory.get(sensorMac) ?? null);
   }
 
   // What is wrong with a sensor, in words, for its card.
@@ -113,7 +136,10 @@ export class AppPages {
       tags: this.deps.tags.get(sensorMac) ?? [],
       reading: this.deps.readings.get(sensorMac) ?? null,
       isAdmin,
-      sections: health ? [healthSection(health, nowSeconds())] : [],
+      sections: [
+        this.airSectionOf(sensorMac),
+        health ? healthSection(health, nowSeconds()) : null,
+      ].filter((element) => element !== null),
       onRename: (customName: string) =>
         this.deps.send(
           customName

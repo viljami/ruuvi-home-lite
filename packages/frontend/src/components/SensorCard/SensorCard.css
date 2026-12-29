@@ -100,11 +100,12 @@ sensor-card:has(.sensor-air) .sensor-mac {
   flex-basis: 0;
 }
 
-.sensor-air[data-co2="elevated"] {
+.sensor-air[data-grade="fair"] {
   color: var(--color-warning);
 }
 
-.sensor-air[data-co2="high"] {
+.sensor-air[data-grade="poor"],
+.sensor-air[data-grade="very-poor"] {
   color: var(--color-danger);
 }
 

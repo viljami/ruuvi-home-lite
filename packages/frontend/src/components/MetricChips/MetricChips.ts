@@ -1,7 +1,7 @@
-import type { AirNumber } from "../../types/index.js";
 import {
   AIR_METRICS,
   METRIC_LABELS,
+  type AirLaneKey,
   type ChartMetric,
   type MetricSelection,
 } from "../chart/ChartMetrics.js";
@@ -11,7 +11,7 @@ import "./MetricChips.css";
 // and humidity always, and each Ruuvi Air value once some sensor has it.
 // Any mix can be on; the choice lasts until the page is reloaded.
 export class MetricChips {
-  private available: AirNumber[] = [];
+  private available: AirLaneKey[] = [];
 
   constructor(
     private readonly container: HTMLElement,
@@ -24,7 +24,7 @@ export class MetricChips {
   }
 
   // Shows the chips of the Air values the chart has data for.
-  setAvailableAir(available: ReadonlySet<AirNumber>): void {
+  setAvailableAir(available: ReadonlySet<AirLaneKey>): void {
     const next = AIR_METRICS.map((m) => m.key).filter((k) => available.has(k));
     if (next.join() === this.available.join()) return;
     this.available = next;

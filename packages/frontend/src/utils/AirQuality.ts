@@ -1,23 +1,37 @@
+import {
+  AIR_GRADE_LABELS,
+  airQualityScore,
+  gradeOfCo2,
+  gradeOfPm25,
+  gradeOfScore,
+  type AirGrade,
+} from "@ruuvi-home/shared";
 import type { AirQuality } from "../types/index.js";
 
 // The short air quality line of a Ruuvi Air's sensor card: CO2 and PM2.5,
 // the two values that move most with ventilation, with every value in the
-// tooltip. CO2 is graded like common indoor guidance: below 1000 ppm good,
-// below 1500 ppm elevated, from 1500 ppm high.
-
-export type Co2Level = "good" | "elevated" | "high";
+// tooltip. The air is graded as the Ruuvi app grades it, and the card says
+// the grade only when it is worse than good.
 
 export interface AirSummary {
   text: string;
   title: string;
-  co2Level: Co2Level | null;
+  grade: AirGrade | null;
 }
 
-export function co2Level(ppm: number): Co2Level {
-  if (ppm < 1000) return "good";
-  if (ppm < 1500) return "elevated";
-  return "high";
+// Ruuvi's grade of the air: of the score when the sensor has both CO2 and
+// PM2.5, else of the one it has. Null while the sensors calibrate.
+export function airGrade(air: AirQuality): AirGrade | null {
+  if (air.calibrating) return null;
+  const score = airQualityScore(air.co2, air.pm25);
+  if (score !== null) return gradeOfScore(score);
+  if (has(air.co2)) return gradeOfCo2(air.co2);
+  if (has(air.pm25)) return gradeOfPm25(air.pm25);
+  return null;
 }
+
+export const isBelowGood = (grade: AirGrade | null): boolean =>
+  grade !== null && grade !== "excellent" && grade !== "good";
 
 const has = (value: number | null | undefined): value is number =>
   typeof value === "number" && Number.isFinite(value);
@@ -53,9 +67,12 @@ export function airSummary(air: AirQuality): AirSummary | null {
     parts.push("calibrating");
     details.push("Sensors calibrating: values may be off");
   }
+  const grade = airGrade(air);
+  if (grade) details.unshift(`Air quality: ${AIR_GRADE_LABELS[grade]}`);
+  if (isBelowGood(grade)) parts.unshift(AIR_GRADE_LABELS[grade!]);
   return {
     text: parts.join(" · ") || details[0]!,
     title: details.join("\n"),
-    co2Level: has(air.co2) ? co2Level(air.co2) : null,
+    grade,
   };
 }

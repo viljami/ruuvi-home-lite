@@ -3,12 +3,16 @@ import type { AirNumber } from "../../types/index.js";
 // What the chart can draw, and which of it is on. The choice lives in
 // memory only: a refresh starts again from the defaults.
 
-export type ChartMetric = "temperature" | "humidity" | AirNumber;
+// A lane of the Air strip: a value the sensor sends, or Ruuvi's air quality
+// score worked out from its CO2 and PM2.5.
+export type AirLaneKey = AirNumber | "airScore";
+
+export type ChartMetric = "temperature" | "humidity" | AirLaneKey;
 
 export type MarkerShape = "circle" | "square" | "triangle" | "diamond";
 
 export interface AirMetricInfo {
-  key: AirNumber;
+  key: AirLaneKey;
   label: string;
   unit: string;
   decimals: number;
@@ -17,6 +21,7 @@ export interface AirMetricInfo {
 
 // In the order the chips and the chart's Air lanes show them.
 export const AIR_METRICS: readonly AirMetricInfo[] = [
+  { key: "airScore", label: "Air", unit: "", decimals: 0, marker: "diamond" },
   { key: "co2", label: "CO₂", unit: "ppm", decimals: 0, marker: "circle" },
   { key: "pm1", label: "PM1", unit: "µg/m³", decimals: 1, marker: "square" },
   { key: "pm25", label: "PM2.5", unit: "µg/m³", decimals: 1, marker: "square" },
@@ -37,7 +42,7 @@ export const METRIC_LABELS: Readonly<Record<ChartMetric, string>> = {
   temperature: "Temp",
   humidity: "Humidity",
   ...(Object.fromEntries(AIR_METRICS.map((m) => [m.key, m.label])) as Record<
-    AirNumber,
+    AirLaneKey,
     string
   >),
 };

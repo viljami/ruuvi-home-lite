@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   AIR_LANE_HEIGHT,
   airStripHeight,
-  laneBounds,
 } from "../src/components/chart/AirStrip.js";
 import {
   AIR_METRICS,
@@ -21,22 +20,6 @@ describe("airStripHeight", () => {
 
   it("takes the whole plot when temperature and humidity are off", () => {
     expect(airStripHeight(1, 400, false)).toBe(400);
-  });
-});
-
-describe("laneBounds", () => {
-  it("pads the values' range and never goes below zero", () => {
-    expect(laneBounds([400, 900])).toEqual({ min: 350, max: 950 });
-    expect(laneBounds([0, 10])).toEqual({ min: 0, max: 11 });
-  });
-
-  it("opens up a single value", () => {
-    expect(laneBounds([500])).toEqual({ min: 450, max: 550 });
-    expect(laneBounds([0])).toEqual({ min: 0, max: 1 });
-  });
-
-  it("has no scale without values", () => {
-    expect(laneBounds([])).toBeNull();
   });
 });
 

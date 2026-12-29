@@ -1,9 +1,10 @@
-import { AIR_QUALITY_NUMBERS } from "@ruuvi-home/shared";
+import { AIR_QUALITY_NUMBERS, airQualityScore } from "@ruuvi-home/shared";
 import type {
   AggregatedSensorData,
   AirAverages,
   SensorReading,
 } from "../../types/index.js";
+import type { AirLaneKey } from "./ChartMetrics.js";
 
 // The chart's data model. Buckets come only from the server (Edgewit
 // aggregations), never estimated here. A live reading newer than a sensor's
@@ -19,6 +20,15 @@ export interface ChartDataPoint {
   humidityMin?: number;
   humidityMax?: number;
   air?: AirAverages; // a Ruuvi Air's values
+  airScore?: number; // Ruuvi's air quality score, 0 to 100
+}
+
+// What a point has for one lane of the Air strip.
+export function laneValue(
+  point: ChartDataPoint,
+  key: AirLaneKey,
+): number | undefined {
+  return key === "airScore" ? point.airScore : point.air?.[key];
 }
 
 export function bucketToPoint(
@@ -42,6 +52,12 @@ export function bucketToPoint(
     if (bucket.maxHumidity != null) point.humidityMax = bucket.maxHumidity;
   }
   if (bucket.air) point.air = { ...bucket.air };
+  // The server's average of the readings' scores; for buckets stored before
+  // it kept them, the score of the bucket's averages.
+  const score =
+    bucket.stats?.airScore ??
+    airQualityScore(bucket.air?.co2, bucket.air?.pm25);
+  if (score != null) point.airScore = score;
   return point;
 }
 
@@ -63,6 +79,10 @@ export function readingToPoint(
   }
   const air = readingAir(reading);
   if (air) point.air = air;
+  const score = reading.calibrating
+    ? null
+    : airQualityScore(reading.co2, reading.pm25);
+  if (score !== null) point.airScore = score;
   return point;
 }
 

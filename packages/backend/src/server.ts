@@ -2,6 +2,7 @@ import type { ExtendedSensorReading } from "@ruuvi-home/shared";
 import type { NatsConnection } from "@nats-io/transport-node";
 import { WebServer } from "./web-server.js";
 import { SensorService } from "./sensor-service.js";
+import { registerAirMessages } from "./air-messages.js";
 import { registerSensorMessages } from "./sensor-messages.js";
 import {
   loadPipelineConfig,
@@ -136,6 +137,7 @@ class RuuviServer {
       if (report) reply(sensorHealthMessage(report, backfill.status));
     });
     health.start();
+    registerAirMessages(webServer, store);
 
     webServer.setHealthCheck(async () => {
       const edgewit = await store.isHealthy();

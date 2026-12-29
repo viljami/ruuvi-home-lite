@@ -1,4 +1,11 @@
-import type { ChartDataPoint } from "./ChartSeries.js";
+import { laneValue, type ChartDataPoint } from "./ChartSeries.js";
+import {
+  GRADE_COLORS,
+  GRADE_TINT_ALPHA,
+  laneScale,
+  type LaneScale,
+} from "./AirLaneScale.js";
+import { AIR_GRADE_LABELS } from "@ruuvi-home/shared";
 import type { AirMetricInfo, MarkerShape } from "./ChartMetrics.js";
 import { drawLine, splitAtGaps } from "./LinePainter.js";
 
@@ -24,18 +31,6 @@ export function airStripHeight(
   if (lanes === 0 || plotHeight <= 0) return 0;
   if (!mainShown) return plotHeight;
   return Math.min(lanes * AIR_LANE_HEIGHT, plotHeight / 2);
-}
-
-// A lane's scale: the values' range with a little room, never empty, and
-// never below zero (no Air value is negative).
-export function laneBounds(
-  values: readonly number[],
-): { min: number; max: number } | null {
-  if (values.length === 0) return null;
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const pad = min === max ? Math.abs(min) * 0.1 || 1 : (max - min) * 0.1;
-  return { min: Math.max(0, min - pad), max: max + pad };
 }
 
 export interface AirStripSeries {
@@ -68,11 +63,11 @@ export function drawAirStrip(
     const top = area.top + index * laneHeight;
     const values = series.flatMap(({ points }) =>
       points.flatMap((p) => {
-        const value = p.air?.[lane.key];
+        const value = laneValue(p, lane.key);
         return value === undefined ? [] : [value];
       }),
     );
-    const bounds = laneBounds(values);
+    const bounds = laneScale(lane.key, values);
     drawLaneFrame(ctx, area, top, laneHeight, lane, bounds, colors);
     if (!bounds) return;
     const inner = { top: top + 6, bottom: top + laneHeight - 6 };
@@ -80,6 +75,7 @@ export function drawAirStrip(
       inner.bottom -
       ((value - bounds.min) / (bounds.max - bounds.min)) *
         (inner.bottom - inner.top);
+    drawLaneScale(ctx, area, bounds, y, colors);
     series.forEach((s) => drawLaneLine(ctx, area, lane, s, y));
   });
   ctx.globalAlpha = 1;
@@ -91,7 +87,7 @@ function drawLaneFrame(
   top: number,
   height: number,
   lane: AirMetricInfo,
-  bounds: { min: number; max: number } | null,
+  bounds: LaneScale | null,
   colors: { label: string; grid: string },
 ): void {
   ctx.globalAlpha = 1;
@@ -119,6 +115,49 @@ function drawLaneFrame(
   ctx.fillText(format(bounds.min, lane), area.right + 8, top + height - 2);
 }
 
+// Behind the lines: a tint over each stretch of the scale that is worse
+// than good, named at the right edge when there is room, and a dotted line
+// at an index's usual level.
+function drawLaneScale(
+  ctx: CanvasRenderingContext2D,
+  area: AirStripArea,
+  scale: LaneScale,
+  y: (value: number) => number,
+  colors: { label: string; grid: string },
+): void {
+  for (const tint of scale.tints) {
+    const top = Math.min(y(tint.from), y(tint.to));
+    const height = Math.abs(y(tint.from) - y(tint.to));
+    ctx.globalAlpha = GRADE_TINT_ALPHA[tint.grade];
+    ctx.fillStyle = GRADE_COLORS[tint.grade];
+    ctx.fillRect(area.left, top, area.right - area.left, height);
+    if (height >= 11) {
+      ctx.globalAlpha = 0.9;
+      ctx.font = "9px sans-serif";
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+      ctx.fillText(
+        AIR_GRADE_LABELS[tint.grade].toLowerCase(),
+        area.right - 3,
+        top + height / 2,
+      );
+    }
+  }
+  ctx.globalAlpha = 1;
+  if (scale.usual !== undefined) {
+    ctx.strokeStyle = colors.label;
+    ctx.globalAlpha = 0.5;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([1, 3]);
+    ctx.beginPath();
+    ctx.moveTo(area.left, y(scale.usual));
+    ctx.lineTo(area.right, y(scale.usual));
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+  }
+}
+
 function drawLaneLine(
   ctx: CanvasRenderingContext2D,
   area: AirStripArea,
@@ -127,10 +166,13 @@ function drawLaneLine(
   y: (value: number) => number,
 ): void {
   const runs = splitAtGaps(
-    series.points.filter((p) => p.air?.[lane.key] !== undefined),
+    series.points.filter((p) => laneValue(p, lane.key) !== undefined),
     area.maxGapSeconds ?? Infinity,
   ).map((run) =>
-    run.map((p) => ({ x: area.x(p.timestamp), y: y(p.air![lane.key]!) })),
+    run.map((p) => ({
+      x: area.x(p.timestamp),
+      y: y(laneValue(p, lane.key) ?? 0),
+    })),
   );
   const points = runs.flat();
   if (points.length === 0) return;
