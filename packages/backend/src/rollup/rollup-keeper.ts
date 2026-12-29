@@ -14,8 +14,9 @@ import type { EdgewitStore } from "../edgewit/edgewit-store.js";
 //   while, and happens at most every few hours. A marker outside Edgewit
 //   remembers it across a restart of the app.
 // - A failed run disables the job; it is started again.
-// - A job from an earlier version that lacks a field the views ask for
-//   (the Ruuvi Air values) is rebuilt.
+// - A job from an earlier version that lacks a metric the views ask for is
+//   rebuilt, and so are the summaries after the background update of older
+//   readings (backfill/) has given them new values.
 // - The summaries expire like the readings: the retention is set on the
 //   job's target once Edgewit has created it. A target from Edgewit before
 //   2.0.0 has no timestamp field and refuses it, so the rollups are rebuilt.
@@ -34,6 +35,9 @@ export interface RollupKeeperOptions {
   quietMs?: number; // no late reading for this long before a rebuild
   rebuildIntervalMs?: number; // least time between rebuilds for late readings
   marker?: RebuildMarker;
+  // True while older readings are still gaining values (backfill/): a job
+  // that lacks metrics is then rebuilt only afterwards, once instead of twice.
+  hold?: () => boolean;
   now?: () => number; // epoch ms, for tests
 }
 
@@ -56,6 +60,7 @@ export class RollupKeeper {
   private running: Promise<void> | null = null;
   private lateReadings = 0;
   private rebuilds = 0;
+  private requested = false;
 
   constructor(
     private readonly store: EdgewitStore,
@@ -76,6 +81,16 @@ export class RollupKeeper {
       this.lastLateAt = this.now();
       this.saveMarker();
     }
+  }
+
+  // Asks for a rebuild at the next check, whatever the usual waiting times:
+  // the summaries were made from readings that have since gained values.
+  requestRebuild(): void {
+    this.requested = true;
+    this.rebuildPending = true;
+    this.lastLateAt = -Infinity;
+    this.lastLateRebuildAt = -Infinity;
+    this.saveMarker();
   }
 
   // Writes the marker when it differs from `rebuildPending`. A failure only
@@ -157,7 +172,12 @@ export class RollupKeeper {
       return;
     }
     if (this.lateRebuildDue()) {
-      await this.rebuild("readings arrived after their hour was rolled up");
+      await this.rebuild(
+        this.requested
+          ? "stored readings gained new values"
+          : "readings arrived after their hour was rolled up",
+      );
+      this.requested = false;
       this.lastLateRebuildAt = this.now();
       return;
     }
@@ -165,7 +185,10 @@ export class RollupKeeper {
       console.log("Creating the hourly rollup job");
       await this.store.createRollupJob();
     } else if (!state.current) {
-      return this.rebuild("the job lacks the Ruuvi Air values");
+      if (this.options.hold?.()) {
+        return;
+      }
+      return this.rebuild("the job lacks values the views ask for");
     } else if (state.status === "failed") {
       console.warn(`Rollup job failed (${state.failureReason}); restarting it`);
       await this.store.restartRollupJob();

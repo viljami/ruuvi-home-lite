@@ -31,13 +31,27 @@ describe("rollupJobBody", () => {
       "vocIndex",
       "noxIndex",
       "luminosity",
+      "airScore",
+      "batteryVoltage",
+      "rssi",
+      "dewPoint",
+      "absoluteHumidity",
     ]);
     expect(rollup.metrics[0].metrics).toEqual([
       { min: {} },
       { max: {} },
       { avg: {} },
     ]);
-    expect(rollup.metrics[6].metrics).toEqual([{ avg: {} }]);
+    expect(rollup.metrics[2].metrics).toEqual([{ avg: {} }]);
+    // Peaks of what the air quality grades are read from.
+    expect(rollup.metrics[6].metrics).toEqual([{ avg: {} }, { max: {} }]);
+    expect(rollup.metrics[10].metrics).toEqual([{ avg: {} }, { min: {} }]);
+  });
+
+  it("tells a job that lacks one kind of metric of a field", () => {
+    const older: any = rollupJobBody("r", "h", 0);
+    older.rollup.metrics[6].metrics = [{ avg: {} }];
+    expect(rollsUpAllFields(older)).toBe(false);
   });
 
   it("tells a job with the Ruuvi Air values from an older one", () => {

@@ -2,7 +2,11 @@ import type { ExtendedSensorReading } from "@ruuvi-home/shared";
 import { readingDocument, readingId } from "./readings-index.js";
 
 // `_bulk` with `create` actions: a reading that is already stored answers 409,
-// which makes redelivery and duplicate gateways harmless.
+// which makes redelivery and duplicate gateways harmless. The background
+// update of older readings (backfill/) sends `index` actions instead, which
+// write the reading again under the same id.
+
+export type BulkAction = "create" | "index";
 
 export type ItemOutcome =
   | "stored" // written now
@@ -13,12 +17,13 @@ export type ItemOutcome =
 export function bulkBody(
   index: string,
   readings: ExtendedSensorReading[],
+  action: BulkAction = "create",
 ): string {
   const lines: string[] = [];
   for (const reading of readings) {
     lines.push(
       JSON.stringify({
-        create: {
+        [action]: {
           _index: index,
           _id: readingId(reading),
         },

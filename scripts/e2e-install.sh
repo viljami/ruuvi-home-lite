@@ -16,7 +16,7 @@ cd "$(dirname "$0")/.."
 IMAGE="${1:?usage: e2e-install.sh APP_IMAGE}"
 DIR="$(mktemp -d)/ruuvi-home-lite"
 # The Edgewit an existing install updates from; set it when the pin moves.
-OLD_EDGEWIT_IMAGE=ghcr.io/viljami/edgewit:3.11.1
+OLD_EDGEWIT_IMAGE=ghcr.io/viljami/edgewit:19.7.0
 GATEWAY="A1:B2:C3:D4:E5:F6"
 TAG="C1:2B:3C:4D:5E:6F"
 BLE="0201061BFF990405124148FBBE780064FFC003DCA93621128FEF2E0A68DC30"

@@ -24,9 +24,15 @@ describe("bulkBody", () => {
   it("writes a create action and document per reading, newline terminated", () => {
     expect(bulkBody("r", [reading]).split("\n")).toEqual([
       '{"create":{"_index":"r","_id":"aa:bb-1797345678-1"}}',
-      '{"sensorMac":"aa:bb","timestamp":1797345678,"temperature":21.5,"humidity":40,"measurementSequence":1}',
+      '{"sensorMac":"aa:bb","timestamp":1797345678,"temperature":21.5,"humidity":40,"dewPoint":7.32,"absoluteHumidity":7.53,"measurementSequence":1}',
       "",
     ]);
+  });
+
+  it("writes an index action to store a reading again", () => {
+    expect(bulkBody("r", [reading], "index").split("\n")[0]).toBe(
+      '{"index":{"_index":"r","_id":"aa:bb-1797345678-1"}}',
+    );
   });
 });
 

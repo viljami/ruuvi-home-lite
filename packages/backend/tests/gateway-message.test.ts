@@ -37,9 +37,45 @@ describe("parseGatewayMessage", () => {
         accelerationX: 100,
         accelerationY: -64,
         accelerationZ: 988,
+        rssi: -73,
+        gatewayMac: "a1:b2:c3:d4:e5:f6",
+        source: "gateway",
       },
       dataFormat: 5,
     });
+  });
+
+  it.each([
+    ["no signal strength", { rssi: undefined }, null, "a1:b2:c3:d4:e5:f6"],
+    [
+      "a signal strength that is text",
+      { rssi: "-70" },
+      null,
+      "a1:b2:c3:d4:e5:f6",
+    ],
+    ["an impossible signal strength", { rssi: 40 }, null, "a1:b2:c3:d4:e5:f6"],
+    ["no gateway address", { gw_mac: undefined }, -73, null],
+    ["a gateway address that is not one", { gw_mac: "<b>" }, -73, null],
+  ])("accepts a message with %s", (_name, changes, rssi, gatewayMac) => {
+    const message = {
+      ...JSON.parse(Buffer.from(gatewayPayload(1749117770)).toString()),
+      ...changes,
+    };
+    const result = parseGatewayMessage(
+      MQTT_TOPIC,
+      Buffer.from(JSON.stringify(message)),
+      0,
+    );
+    expect(result).toMatchObject({ ok: true, reading: { rssi, gatewayMac } });
+  });
+
+  it("marks a reading copied from Ruuvi Cloud", () => {
+    const result = parseGatewayMessage(
+      "ruuvi.cloud.C1:2B:3C:4D:5E:6F",
+      gatewayPayload(1749117770),
+      0,
+    );
+    expect(result).toMatchObject({ ok: true, reading: { source: "cloud" } });
   });
 
   it.each([

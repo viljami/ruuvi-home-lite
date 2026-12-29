@@ -1,6 +1,9 @@
 // Export all types
 export * from "./types/sensor.js";
 
+// Values worked out from readings
+export * from "./derived/index.js";
+
 // Export all events
 export * from "./events/websocket.js";
 

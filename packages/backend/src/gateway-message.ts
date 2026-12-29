@@ -59,6 +59,22 @@ function measuredAt(ts: unknown): number | null {
     : null;
 }
 
+// dBm as a BLE radio can report it; anything else is no reading.
+function signalStrength(rssi: unknown): number | null {
+  return typeof rssi === "number" &&
+    Number.isInteger(rssi) &&
+    rssi >= -127 &&
+    rssi <= 20
+    ? rssi
+    : null;
+}
+
+function macAddress(mac: unknown): string | null {
+  return typeof mac === "string" && /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/i.test(mac)
+    ? mac.toLowerCase()
+    : null;
+}
+
 export function isValidTopic(topicOrSubject: string): boolean {
   return (
     topicOrSubject.length > 0 &&
@@ -131,7 +147,12 @@ export function parseGatewayMessage(
   if (!gateway || typeof gateway !== "object") {
     return { ok: false, reason: "bad-json" };
   }
-  const { data, ts } = gateway as { data?: unknown; ts?: unknown };
+  const { data, ts, rssi, gw_mac } = gateway as {
+    data?: unknown;
+    ts?: unknown;
+    rssi?: unknown;
+    gw_mac?: unknown;
+  };
   if (typeof data !== "string") {
     return { ok: false, reason: "no-data" };
   }
@@ -176,6 +197,9 @@ export function parseGatewayMessage(
       accelerationX: decoded.accelerationX,
       accelerationY: decoded.accelerationY,
       accelerationZ: decoded.accelerationZ,
+      rssi: signalStrength(rssi),
+      gatewayMac: macAddress(gw_mac),
+      source: isCloudTopic(topicOrSubject) ? "cloud" : "gateway",
       ...(decoded.dataFormat === 6 || decoded.dataFormat === 0xe1
         ? {
             pm1: decoded.pm1,
