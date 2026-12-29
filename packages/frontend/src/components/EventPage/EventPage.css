@@ -43,3 +43,29 @@
   padding-left: var(--space-sm);
   padding-right: var(--space-sm);
 }
+
+/* The admin's name and note for an event, one under the other. */
+.event-words {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin-top: var(--space-md);
+}
+
+.event-words .detail-input {
+  width: 100%;
+  box-sizing: border-box;
+  /* 16px keeps iOS from zooming into the field */
+  font-size: 16px;
+}
+
+.event-note {
+  padding-top: var(--space-sm);
+  padding-bottom: var(--space-sm);
+  resize: vertical;
+}
+
+.event-status {
+  width: 100%;
+  margin-top: var(--space-md);
+}

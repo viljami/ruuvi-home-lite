@@ -172,3 +172,36 @@ export function loadPipelineConfig(env: Env = process.env): PipelineConfig {
     },
   };
 }
+
+// Where alert mail goes out (alerts/mailer.ts). Null until the owner sets
+// an SMTP server with `install.sh --mail`.
+export interface MailConfig {
+  host: string;
+  port: number;
+  user: string | null;
+  password: string | null;
+  from: string;
+}
+
+export function loadMailConfig(env: Env = process.env): MailConfig | null {
+  const host = env.SMTP_HOST;
+  if (!host) return null;
+  const user = env.SMTP_USER || null;
+  const from = env.MAIL_FROM || user;
+  if (!from) {
+    throw new ConfigError("MAIL_FROM or SMTP_USER must name the sender");
+  }
+  return {
+    host,
+    port: integer(env, "SMTP_PORT", 587, 1, 65_535),
+    user,
+    password: secret(env, "SMTP_PASSWORD") || null,
+    from,
+  };
+}
+
+// The dashboard's own address, for links in alert mail. Optional.
+export function dashboardUrl(env: Env = process.env): string | null {
+  const url = env.DASHBOARD_URL;
+  return url && /^https?:\/\/[^\s]+$/.test(url) ? url : null;
+}

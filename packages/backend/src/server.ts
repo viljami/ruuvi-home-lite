@@ -3,13 +3,20 @@ import type { NatsConnection } from "@nats-io/transport-node";
 import { WebServer } from "./web-server.js";
 import { SensorService } from "./sensor-service.js";
 import { registerAirMessages } from "./air-messages.js";
+import { registerAlertMessages } from "./alerts/alert-messages.js";
+import { AlertService } from "./alerts/alert-service.js";
+import { createMailer } from "./alerts/mailer.js";
 import { AnomalyService, EVENTS_INDEX } from "./anomaly/anomaly-service.js";
 import { DetectorKeeper } from "./anomaly/detectors.js";
+import { registerEventMessages } from "./anomaly/event-messages.js";
 import { openAnomalyState } from "./anomaly/nats-events.js";
 import { registerSensorMessages } from "./sensor-messages.js";
 import {
+  dashboardUrl,
+  loadMailConfig,
   loadPipelineConfig,
   loadWebConfig,
+  type MailConfig,
   type PipelineConfig,
 } from "./config.js";
 import { EdgewitClient } from "./edgewit/client.js";
@@ -132,9 +139,26 @@ class RuuviServer {
     // Everything in an Edgewit that was empty is written by this version.
     await backfill.start(emptyEdgewit || reason !== null);
 
-    const health = new HealthService(store, (report) =>
-      webServer.broadcast(sensorHealthMessage(report, backfill.status)),
-    );
+    const anomalyState = await openAnomalyState(this.connection);
+    const mail = this.mailConfig();
+    const alerts = new AlertService(anomalyState.alerts, {
+      mailer: mail ? createMailer(mail) : null,
+      dashboardUrl: dashboardUrl(),
+      names: async () =>
+        new Map(
+          (await sensorService.getSensorNames())
+            .filter((name) => name.customName)
+            .map((name) => [name.sensorMac, name.customName]),
+        ),
+    });
+    const isAdmin = (token: string): boolean =>
+      sensorService.isValidAdminToken(token);
+    registerAlertMessages(webServer, alerts, isAdmin);
+
+    const health = new HealthService(store, (report) => {
+      webServer.broadcast(sensorHealthMessage(report, backfill.status));
+      void alerts.onHealth(report);
+    });
     webServer.addHandler("getSensorHealth", async (_request, reply) => {
       const report = await health.current();
       if (report) reply(sensorHealthMessage(report, backfill.status));
@@ -142,7 +166,6 @@ class RuuviServer {
     health.start();
     registerAirMessages(webServer, store);
 
-    const anomalyState = await openAnomalyState(this.connection);
     const edgewitClient = new EdgewitClient(config.edgewit);
     const anomalies = new AnomalyService(
       edgewitClient,
@@ -156,12 +179,13 @@ class RuuviServer {
         readingsIndex: config.edgewit.readingsIndex,
         eventsIndex: EVENTS_INDEX,
         idle: () => ingester.caughtUp() && backfill.status.state !== "running",
-        onChange: (events) => webServer.broadcast({ type: "events", data: events }),
+        onChange: (events) => {
+          webServer.broadcast({ type: "events", data: events });
+          void alerts.onEvents(events);
+        },
       },
     );
-    webServer.addHandler("getEvents", async (_request, reply) => {
-      reply({ type: "events", data: await anomalies.current() });
-    });
+    registerEventMessages(webServer, anomalies, isAdmin);
     anomalies.start();
 
     webServer.setHealthCheck(async () => {
@@ -176,6 +200,16 @@ class RuuviServer {
         backfill: backfill.status,
       };
     });
+  }
+
+  // A wrong mail setting turns alert mail off, not the app.
+  private mailConfig(): MailConfig | null {
+    try {
+      return loadMailConfig();
+    } catch (error) {
+      console.warn(`Alert mail is off: ${String(error)}`);
+      return null;
+    }
   }
 
   private async retryUntilReady(

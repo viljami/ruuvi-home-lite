@@ -43,6 +43,8 @@ class RuuviApp {
     tags: this.sensorTags,
     readings: this.latestReadings,
     admin: () => ({ isAdmin: this.isAdmin, token: this.adminToken ?? "" }),
+    signIn: (password) => this.wsManager.send({ type: "adminAuth", password }),
+    signOut: () => this.logout(),
     send: (message) => this.wsManager.send(message),
   });
   private colors = [
@@ -176,6 +178,12 @@ class RuuviApp {
           })),
         );
         break;
+      case "alertSettings":
+        this.pages.setMailSettings(message);
+        break;
+      case "error":
+        this.pages.say(message.message);
+        break;
       default:
         console.warn("Unknown message type received:", message);
     }
@@ -263,11 +271,16 @@ class RuuviApp {
     if (message.success) {
       this.isAdmin = true;
       this.adminToken = message.token || null;
+      this.wsManager.send({
+        type: "getAlertSettings",
+        adminToken: this.adminToken ?? "",
+      });
       this.updateAdminUI();
       this.renderLatestReadings();
+      this.pages.say("");
       this.pages.refresh();
     } else {
-      alert(message.message || "Authentication failed");
+      this.pages.say(message.message || "Authentication failed");
     }
   }
 
@@ -284,6 +297,7 @@ class RuuviApp {
     });
 
     this.renderLatestReadings();
+    this.pages.namesLoaded();
     this.pages.refresh();
   }
 
@@ -338,13 +352,7 @@ class RuuviApp {
       if (!(adminBtn instanceof AdminButton)) {
         const adminBtnComponent = new AdminButton({
           isActive: this.isAdmin,
-          onClick: () => {
-            if (this.isAdmin) {
-              this.logout();
-            } else {
-              this.promptAdminAuth();
-            }
-          },
+          onClick: () => this.pages.open("settings"),
         });
 
         // Replace the original element with our custom component
@@ -355,13 +363,7 @@ class RuuviApp {
         const adminButton = adminBtn as AdminButton;
         // We need to access the property correctly
         if (adminButton.config) {
-          adminButton.config.onClick = () => {
-            if (this.isAdmin) {
-              this.logout();
-            } else {
-              this.promptAdminAuth();
-            }
-          };
+          adminButton.config.onClick = () => this.pages.open("settings");
         }
         adminButton.setActive(this.isAdmin);
       }
@@ -386,20 +388,10 @@ class RuuviApp {
     }
   }
 
-  private promptAdminAuth(): void {
-    const password = prompt("Enter admin password:");
-
-    if (password) {
-      this.wsManager.send({
-        type: "adminAuth",
-        password: password,
-      });
-    }
-  }
-
   private logout(): void {
     this.isAdmin = false;
     this.adminToken = null;
+    this.pages.setMailSettings(null);
     this.updateAdminUI();
     this.renderLatestReadings();
     this.pages.refresh();

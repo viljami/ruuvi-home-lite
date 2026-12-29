@@ -25,6 +25,11 @@ chmod 644 secrets/edgewit_token
 [ -f secrets/ruuvi_cloud_token ] || : > secrets/ruuvi_cloud_token
 chmod 644 secrets/ruuvi_cloud_token
 
+# The mail server's password for alert mail (install.sh --mail); empty until
+# then. Compose wants the file to exist.
+[ -f secrets/smtp_password ] || : > secrets/smtp_password
+chmod 644 secrets/smtp_password
+
 if [ ! -f .env ]; then
   umask 077
   cat > .env <<ENV

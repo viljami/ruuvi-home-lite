@@ -161,3 +161,17 @@ detail-page[hidden] {
     border-left: 1px solid var(--color-border);
   }
 }
+
+/* The server's answer to what was just done on the page. */
+.detail-notice {
+  margin: 0;
+  padding: var(--space-sm) var(--space-md);
+  border-bottom: 1px solid var(--color-border);
+  background-color: var(--color-primary-light);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+}
+
+.detail-notice[hidden] {
+  display: none;
+}

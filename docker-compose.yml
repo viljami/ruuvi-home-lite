@@ -82,7 +82,10 @@ services:
       EDGEWIT_URL: http://edgewit:9200
       EDGEWIT_USERNAME: admin
       EDGEWIT_PASSWORD_FILE: /run/secrets/edgewit_token
-    secrets: [edgewit_token]
+      # Alert mail: the server is in .env once `install.sh --mail` has asked
+      # for it (SMTP_HOST and so on); the password is this file.
+      SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+    secrets: [edgewit_token, smtp_password]
     ports:
       # The dashboard on the host: WEB_PORT in .env (new installs: 80; 443
       # with WEB_HTTPS=true, and docker-compose.https.yml adds 80 for the
@@ -124,6 +127,8 @@ secrets:
     file: ./secrets/edgewit_token
   ruuvi_cloud_token:
     file: ./secrets/ruuvi_cloud_token
+  smtp_password:
+    file: ./secrets/smtp_password
 
 networks:
   ruuvi:
