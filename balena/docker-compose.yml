@@ -2,7 +2,7 @@
 # repository's docker-compose.yml, in the subset of Compose that balena
 # accepts (file format 2.4; no secrets, env_file, bind mounts, container
 # names or variable substitution). Deploy with balena/setup.sh, or
-# `balena push <fleet>` from this folder.
+# `balena push <fleet> --nocache` from this folder.
 #
 # Passwords are balena service variables, set by setup.sh; they override the
 # defaults below. Edgewit refuses unknown

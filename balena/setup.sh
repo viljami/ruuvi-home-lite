@@ -357,7 +357,9 @@ else
 fi
 
 say "Pushing a release to $FLEET (balena builds NATS and pulls the other images)"
-balena push "$FLEET"
+# The app's tag, main, stays the same when its image changes. Without
+# --nocache balena may reuse the copy it pulled for an earlier release.
+balena push "$FLEET" --nocache
 
 # Service variables need the services, which the first release created.
 # Each pair shares one value: a half that is set gives its value to the
