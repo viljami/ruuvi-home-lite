@@ -14,7 +14,7 @@ set -euo pipefail
 REPO="viljami/ruuvi-home-lite"
 APP_IMAGE="ghcr.io/viljami/ruuvi-home-lite"
 # The files an install needs, as paths in the repository.
-FILES="docker-compose.yml docker-compose.https.yml deploy/nats/nats.conf deploy/nats/nats-tls.conf scripts/setup.sh scripts/mqtt-cert.sh scripts/mqtt-check.sh scripts/ruuvi-login.sh install.sh"
+FILES="docker-compose.yml docker-compose.https.yml docker-compose.analysis.yml deploy/nats/nats.conf deploy/nats/nats-tls.conf scripts/setup.sh scripts/mqtt-cert.sh scripts/mqtt-check.sh scripts/ruuvi-login.sh install.sh"
 HEALTH_TRIES=60 # 5 s apart
 MIN_DISK_GB=240 # what a "256 GB" SSD shows after partitioning
 
@@ -51,6 +51,10 @@ Manage an install:
   --cloud-login   Log in to Ruuvi Cloud and fill gaps from its history
   --cloud-logout  Stop that and forget the login. Imported readings are kept.
   --cloud-remove  Log out and also delete every reading imported from it
+  --analysis      Let OpenSearch Dashboards on a PC or Mac read the readings:
+                  makes a read-only user, prints its new password, and opens
+                  Edgewit to this machine only (reach it over SSH)
+  --analysis-off  Remove those users and close Edgewit again
   --uninstall     Stop and remove the containers. Data and settings are kept.
   --purge         With --uninstall: also delete all data, settings and DIR
 
@@ -97,6 +101,8 @@ parse_args() {
       --cloud-login) ACTION="cloud_login" ;;
       --cloud-logout) ACTION="cloud_logout" ;;
       --cloud-remove) ACTION="cloud_remove" ;;
+      --analysis) ACTION="analysis" ;;
+      --analysis-off) ACTION="analysis_off" ;;
       --uninstall) ACTION="uninstall" ;;
       --purge) PURGE=1 ;;
       --source) SOURCE="${2:?--source needs a directory}"; shift ;;
@@ -266,18 +272,31 @@ web_https() {
   if ! grep -q '^WEB_HTTPS=true$' "$DIR/.env"; then
     # Switched off after it was on: back to plain http on port 80.
     if grep -q '^COMPOSE_FILE=.*https' "$DIR/.env"; then
-      sed -i '/^COMPOSE_FILE=/d' "$DIR/.env"
       set_env WEB_PORT 80
+      set_compose_files
     fi
     return 0
   fi
   set_env WEB_PORT 443
-  set_env COMPOSE_FILE docker-compose.yml:docker-compose.https.yml
+  set_compose_files
   grep -q '^WEB_HOSTNAME=' "$DIR/.env" ||
     set_env WEB_HOSTNAME "$(hostname),$(hostname).local,$(host_address)"
 }
 
 env_value() { sed -n "s/^$1=//p" "$DIR/.env" 2>/dev/null | tail -n 1; }
+
+# COMPOSE_FILE in .env: docker-compose.yml and the files that what is
+# switched on adds. No line at all when that is docker-compose.yml alone.
+set_compose_files() {
+  local files="docker-compose.yml"
+  [ "$(env_value WEB_HTTPS)" = true ] && files="$files:docker-compose.https.yml"
+  [ "$(env_value ANALYSIS)" = true ] && files="$files:docker-compose.analysis.yml"
+  if [ "$files" = docker-compose.yml ]; then
+    sed -i '/^COMPOSE_FILE=/d' "$DIR/.env"
+  else
+    set_env COMPOSE_FILE "$files"
+  fi
+}
 
 mqtt_tls_enabled() { [ "$(env_value MQTT_TLS)" = true ]; }
 
@@ -640,6 +659,42 @@ do_cloud_remove() {
   reindex
 }
 
+# OpenSearch Dashboards on a PC or Mac (analysis/README.md). Edgewit gets
+# a port on this machine's loopback only, for an SSH tunnel, and users that
+# can read the readings and nothing else. Run again for new passwords.
+do_analysis() {
+  require_install
+  [ -f "$DIR/docker-compose.analysis.yml" ] || die "Upgrade first: sudo bash $DIR/install.sh"
+  set_env ANALYSIS true
+  set_compose_files
+  compose up -d
+  say "Edgewit now answers on 127.0.0.1:9200 of this machine only."
+  # Edgewit restarts for its new port: wait until it answers.
+  local users="" try
+  for try in $(seq 30); do
+    users="$(compose exec -T ruuvi-app node cli/analysis-users.js 2>/dev/null)" && break
+    [ "$try" = 30 ] && die "Could not create the users. Is the app running? See --status."
+    sleep 2
+  done
+  printf '%s\n' "$users"
+  cat <<NOTE
+
+Keep these passwords: they are not stored here. On the PC or Mac:
+  1. ssh -N -L 9200:127.0.0.1:9200 <you>@$(host_address)
+  2. Follow https://github.com/$REPO/tree/main/analysis#readme
+NOTE
+}
+
+do_analysis_off() {
+  require_install
+  compose exec -T ruuvi-app node cli/analysis-users.js remove ||
+    die "Could not remove the users. Is the app running? See --status."
+  set_env ANALYSIS false
+  set_compose_files
+  compose up -d
+  say "Edgewit is closed again. Saved dashboards are kept in Edgewit."
+}
+
 do_uninstall() {
   require_install
   if [ "$PURGE" = 1 ]; then
@@ -666,6 +721,8 @@ main() {
     cloud_login) do_cloud_login ;;
     cloud_logout) do_cloud_logout ;;
     cloud_remove) do_cloud_remove ;;
+    analysis) do_analysis ;;
+    analysis_off) do_analysis_off ;;
     uninstall) do_uninstall ;;
   esac
 }

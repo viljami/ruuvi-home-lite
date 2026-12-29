@@ -1,0 +1,9 @@
+# Added by `install.sh --analysis` (COMPOSE_FILE in .env): Edgewit answers
+# on this machine's own loopback address, and nowhere else, so that an SSH
+# tunnel from a PC or Mac can reach it for OpenSearch Dashboards
+# (analysis/README.md). It is never opened to the network: Edgewit speaks
+# plain http here, and passwords would cross the LAN readable.
+services:
+  edgewit:
+    ports:
+      - "127.0.0.1:9200:9200"

@@ -139,7 +139,8 @@ run("pipeline against real NATS and Edgewit", () => {
       will: { topic: statusTopic, payload: Buffer.from('{"state": "offline"}'), qos: 1, retain: true },
     });
     await startIngester();
-  }, 150_000);
+  // The wait above can take three minutes.
+  }, 240_000);
 
   afterAll(async () => {
     await ingester?.stop();
