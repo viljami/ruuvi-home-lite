@@ -7,6 +7,7 @@ import {
 } from "../types/sensor.js";
 import type { HealthReport } from "../health/sensor-health.js";
 import type { AirPoint } from "../derived/air-days.js";
+import type { HomeEvent } from "../home-events/home-event.js";
 
 // Base message interface
 export interface BaseMessage {
@@ -14,6 +15,11 @@ export interface BaseMessage {
 }
 
 // Client to Server Messages
+// The unusual things the sensors measured lately.
+export interface GetEventsMessage extends BaseMessage {
+  type: "getEvents";
+}
+
 // One sensor's hourly air quality scores for the last week.
 export interface GetAirHistoryMessage extends BaseMessage {
   type: "getAirHistory";
@@ -68,6 +74,7 @@ export type ClientMessage =
   | DeleteSensorNameMessage
   | GetDataMessage
   | GetAirHistoryMessage
+  | GetEventsMessage
   | GetSensorNamesMessage
   | GetLatestReadingsMessage
   | AdminAuthMessage
@@ -135,6 +142,12 @@ export interface SensorNameDeletedMessage extends BaseMessage {
   sensorMac: string;
 }
 
+// Sent on request, and to everyone when an event is new or has changed.
+export interface EventsMessage extends BaseMessage {
+  type: "events";
+  data: HomeEvent[]; // oldest first
+}
+
 export interface AirHistoryMessage extends BaseMessage {
   type: "airHistory";
   sensorMac: string;
@@ -167,6 +180,7 @@ export type ServerMessage =
   | SensorNameDeletedMessage
   | SensorHealthMessage
   | AirHistoryMessage
+  | EventsMessage
   | ErrorMessage;
 
 export type WebSocketMessage = ClientMessage | ServerMessage;
@@ -194,6 +208,7 @@ export function isServerMessage(
     "sensorNameDeleted",
     "sensorHealth",
     "airHistory",
+    "events",
     "error",
   ].includes(message.type);
 }

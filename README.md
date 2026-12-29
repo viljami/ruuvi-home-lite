@@ -235,6 +235,35 @@ sensor's page shows the grade now and, for each of the last seven days, how
 many hours the air spent in each grade (days as on the device you look with).
 While a Ruuvi Air calibrates, it is not graded.
 
+### Unusual readings
+
+Edgewit learns what is usual for each sensor and the dashboard marks what is
+not: a sauna that heats up, a window left open, a spike of fine particles
+from the frying pan. It uses the anomaly detection of the OpenSearch API
+(random cut forest), with a model of its own for every sensor, so the sauna
+is compared with the sauna and not with the fridge. Nothing leaves the Pi.
+
+| Detector | Watches | For |
+| --- | --- | --- |
+| `ruuvi-climate` | temperature and humidity | every sensor |
+| `ruuvi-air` | CO₂ and PM2.5 | Ruuvi Air |
+
+A stretch of unusual readings is one event. In the graph it is a small
+diamond in the sensor's colour at the top, with a line as long as the event;
+tap it to open the event's page (`#/event/<id>`), which says what was
+measured beside the sensor's average of the day before. The `◆` button in
+the header shows how many events of the last seven days are still open and
+lists them all (`#/events`); a sensor's own page lists its events too. While
+nothing is unusual, nothing is drawn.
+
+The detectors look at ten-minute averages. A new one first goes through the
+last 30 days of readings, which takes a moment after the update, and needs a
+day or two of readings before it knows a sensor. Readings fetched from Ruuvi
+Cloud are left out, and the app does not look for events while a backfill
+runs or while it catches up with stored readings. Events are kept in NATS with the rest of the app's state
+(the newest 500), and copied to the `ruuvi-events` index for
+[OpenSearch Dashboards](#explore-with-opensearch-dashboards).
+
 ## Ruuvi Cloud history
 
 If your sensors also report to [Ruuvi Cloud](https://cloud.ruuvi.com/), the

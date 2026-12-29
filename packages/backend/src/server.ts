@@ -3,6 +3,9 @@ import type { NatsConnection } from "@nats-io/transport-node";
 import { WebServer } from "./web-server.js";
 import { SensorService } from "./sensor-service.js";
 import { registerAirMessages } from "./air-messages.js";
+import { AnomalyService, EVENTS_INDEX } from "./anomaly/anomaly-service.js";
+import { DetectorKeeper } from "./anomaly/detectors.js";
+import { openAnomalyState } from "./anomaly/nats-events.js";
 import { registerSensorMessages } from "./sensor-messages.js";
 import {
   loadPipelineConfig,
@@ -138,6 +141,28 @@ class RuuviServer {
     });
     health.start();
     registerAirMessages(webServer, store);
+
+    const anomalyState = await openAnomalyState(this.connection);
+    const edgewitClient = new EdgewitClient(config.edgewit);
+    const anomalies = new AnomalyService(
+      edgewitClient,
+      new DetectorKeeper(
+        edgewitClient,
+        anomalyState.detectors,
+        config.edgewit.readingsIndex,
+      ),
+      anomalyState.events,
+      {
+        readingsIndex: config.edgewit.readingsIndex,
+        eventsIndex: EVENTS_INDEX,
+        idle: () => ingester.caughtUp() && backfill.status.state !== "running",
+        onChange: (events) => webServer.broadcast({ type: "events", data: events }),
+      },
+    );
+    webServer.addHandler("getEvents", async (_request, reply) => {
+      reply({ type: "events", data: await anomalies.current() });
+    });
+    anomalies.start();
 
     webServer.setHealthCheck(async () => {
       const edgewit = await store.isHealthy();

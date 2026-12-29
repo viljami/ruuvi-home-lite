@@ -122,6 +122,7 @@ class RuuviApp {
         { type: "getSensorNames" },
         { type: "getLatestReadings" },
         { type: "getSensorHealth" },
+        { type: "getEvents" },
       ],
     });
 
@@ -162,6 +163,18 @@ class RuuviApp {
         break;
       case "airHistory":
         this.pages.setAirHistory(message);
+        break;
+      case "events":
+        this.pages.setEvents(message.data);
+        this.chartElement?.setEvents(
+          message.data.map((event) => ({
+            id: event.id,
+            sensorMac: event.sensorMac,
+            start: event.start,
+            end: event.end,
+            open: event.status === "open",
+          })),
+        );
         break;
       default:
         console.warn("Unknown message type received:", message);
@@ -360,6 +373,10 @@ class RuuviApp {
     if (this.chartElement) {
       this.chartElement.addEventListener("sensors-cleared", () => {
         this.updateActiveSensorCards();
+      });
+
+      this.chartElement.addEventListener("event-opened", (e: Event) => {
+        this.pages.open("event", (e as CustomEvent).detail.eventId);
       });
 
       this.chartElement.addEventListener("sensor-toggled", (_e: Event) => {

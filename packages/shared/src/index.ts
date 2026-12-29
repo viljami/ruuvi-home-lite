@@ -4,6 +4,7 @@ export * from "./types/sensor.js";
 // Values worked out from readings
 export * from "./derived/index.js";
 export * from "./health/index.js";
+export * from "./home-events/index.js";
 
 // Export all events
 export * from "./events/websocket.js";
