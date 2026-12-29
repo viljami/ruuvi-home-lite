@@ -14,6 +14,7 @@ const model = (
   onBrowser: vi.fn(),
   mail: null,
   onEmail: vi.fn(),
+  version: "3.2.0 (5fbc687)",
   ...changes,
 });
 
@@ -38,6 +39,11 @@ describe("settings page", () => {
     const page = renderSettingsPage(model({ onSignIn }));
     submit(page.querySelector("form")!);
     expect(onSignIn).not.toHaveBeenCalled();
+  });
+
+  it("tells anyone which build is running", () => {
+    const page = renderSettingsPage(model());
+    expect(page.textContent).toContain("Ruuvi Home Lite 3.2.0 (5fbc687)");
   });
 
   it("signs the admin out", () => {

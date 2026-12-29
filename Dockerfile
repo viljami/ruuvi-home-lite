@@ -13,7 +13,9 @@ RUN npm ci
 
 COPY packages/ ./packages
 COPY tsconfig.json ./
-RUN npm run build
+# Shown with the version on the settings page
+ARG GIT_COMMIT=""
+RUN GIT_COMMIT="$GIT_COMMIT" npm run build
 
 FROM node:26-alpine AS production
 
