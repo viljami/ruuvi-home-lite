@@ -10,6 +10,8 @@ import { DeviceHelper } from "./utils/device/DeviceHelper.js";
 import { AdminButton } from "./components/AdminButton/AdminButton.js";
 import { ThemeService } from "./services/ThemeService.js";
 import { MetricChips } from "./components/MetricChips/MetricChips.js";
+import { TimeRangePicker } from "./components/TimeRangePicker/TimeRangePicker.js";
+import { ControlsLayout } from "./components/ControlsLayout/ControlsLayout.js";
 import { MetricSelection } from "./components/chart/ChartMetrics.js";
 
 import { AppPages } from "./AppPages.js";
@@ -89,6 +91,7 @@ class RuuviApp {
     // Set up the UI first
     this.setupMetricChips();
     this.setupControls();
+    this.setupControlsLayout();
     this.setupCustomElements();
     this.setupPWA();
     this.setupThemeListener();
@@ -254,6 +257,17 @@ class RuuviApp {
     this.chartElement?.setMetrics(this.metrics);
   }
 
+  // The chips and Clear sit in the header or, on small screens, the footer.
+  private setupControlsLayout(): void {
+    const chips = document.getElementById("metric-chips");
+    const clear = document.getElementById("clear-selection-btn");
+    const headerButtons = document.getElementById("header-buttons");
+    const footer = document.getElementById("footer");
+    if (chips && clear && headerButtons && footer) {
+      new ControlsLayout({ chips, clear, headerButtons, footer });
+    }
+  }
+
   // Shows a chip for each Air value the chart has data for.
   private syncMetricChips(): void {
     if (this.chartElement) {
@@ -314,38 +328,11 @@ class RuuviApp {
 
   private setupControls(): void {
     // Time range controls
-    document.querySelectorAll(".btn[data-range]").forEach((btn) => {
-      // Remove any existing listeners to prevent duplicates
-      const oldBtn = btn.cloneNode(true);
-      if (btn.parentNode) {
-        btn.parentNode.replaceChild(oldBtn, btn);
-      }
-
-      // Add click handler with explicit options to ensure it fires
-      oldBtn.addEventListener(
-        "click",
-        (e: Event) => {
-          e.preventDefault();
-          e.stopPropagation();
-
-          const element = oldBtn as HTMLElement;
-          const newRange = element.dataset.range as TimeRange;
-
-          document.querySelector(".btn.active")?.classList.remove("active");
-          element.classList.add("active");
-
-          // No need to log every time range change
-          this.currentTimeRange = newRange;
-          this.wsManager.send({ type: "getData", timeRange: newRange });
-
-          // Update chart element time range
-          if (this.chartElement) {
-            this.chartElement.setTimeRange(newRange);
-          }
-        },
-        { capture: true },
-      );
-    });
+    const ranges = document.querySelector<HTMLElement>(".time-range-controls");
+    const select = document.getElementById("time-range-select");
+    if (ranges && select instanceof HTMLSelectElement) {
+      new TimeRangePicker(ranges, select, (range) => this.pickRange(range));
+    }
 
     // Admin button
     const adminBtn = document.getElementById("admin-btn");
@@ -389,6 +376,12 @@ class RuuviApp {
         this.updateActiveSensorCards();
       });
     }
+  }
+
+  private pickRange(range: TimeRange): void {
+    this.currentTimeRange = range;
+    this.wsManager.send({ type: "getData", timeRange: range });
+    this.chartElement?.setTimeRange(range);
   }
 
   private logout(): void {

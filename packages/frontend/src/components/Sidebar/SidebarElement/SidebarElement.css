@@ -46,19 +46,16 @@ sidebar-element > *:last-child {
 
 /* ======= Toggle Button ======= */
 .sidebar-toggle {
-  position: fixed;
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: center;
   width: var(--touch-target-size, 44px);
   height: var(--touch-target-size, 44px);
   border-radius: 50%;
-  top: var(--space-sm, 12px);
-  right: var(--space-sm, 12px);
   background-color: var(--color-background-alt, rgba(74, 158, 255, 0.9));
   color: var(--color-text-on-primary, white);
   border: none;
-  z-index: calc(var(--z-index-sidebar, 100) + 10);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
@@ -76,8 +73,11 @@ sidebar-element > *:last-child {
 }
 
 /* ======= Overlay ======= */
+/* It and the sidebar over it cover the page from below the header, so the
+   button that closes the sidebar stays in reach. */
 .sidebar-overlay {
-  position: fixed;
+  position: absolute;
+  grid-row: 2 / auto;
   top: 0;
   left: 0;
   right: 0;
@@ -111,14 +111,14 @@ sidebar-element > *:last-child {
 @media (max-width: 767px),
   (min-width: 768px) and (max-width: 991px) and (orientation: portrait) {
   sidebar-element {
-    position: fixed;
+    position: absolute;
+    grid-area: 2 / 1 / auto / auto;
     top: 0;
     right: 0;
     bottom: 0;
     transform: translateX(100%);
     width: 75%;
     max-width: var(--sidebar-width, 260px);
-    padding-top: var(--header-height, 60px);
     background-color: var(--color-background, #ffffff);
     box-shadow: var(
       --shadow-medium,

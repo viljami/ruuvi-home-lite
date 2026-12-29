@@ -1,0 +1,28 @@
+.time-range-select {
+  display: none;
+  height: var(--touch-target-size);
+  padding: 0 var(--space-xs);
+  border: none;
+  border-radius: var(--border-radius-sm);
+  background-color: var(--color-background-alt);
+  color: var(--color-text);
+  /* Below 16px iOS zooms the page when the dropdown opens. */
+  font: inherit;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.time-range-select:focus-visible {
+  outline: 2px solid var(--color-primary);
+}
+
+@media (max-width: 991px) {
+  .header-controls .time-range-controls {
+    display: none;
+  }
+
+  .time-range-select {
+    display: block;
+    flex: none;
+  }
+}

@@ -34,7 +34,9 @@ export class SidebarElement extends HTMLElement {
 
   // Configuration
   private options: Required<SidebarOptions> = {
-    permanentMediaQuery: "(min-width: 768px) and (orientation: landscape)",
+    // As in SidebarElement.css.
+    permanentMediaQuery:
+      "(min-width: 992px), (min-width: 768px) and (orientation: landscape)",
     expandedClass: "expanded",
     showToggleButton: true,
   };
@@ -151,7 +153,9 @@ export class SidebarElement extends HTMLElement {
       this.toggleButton.setAttribute("aria-controls", this.id || "sidebar");
       this.toggleButton.setAttribute("aria-expanded", "false");
       this.toggleButton.innerHTML = "📊";
-      document.body.appendChild(this.toggleButton);
+      // The last thing in the header's row, so it covers nothing there.
+      const header = document.querySelector(".header-controls");
+      (header ?? document.body).appendChild(this.toggleButton);
     }
   }
 

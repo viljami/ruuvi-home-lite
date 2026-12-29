@@ -6,7 +6,6 @@
  */
 
 .header-buttons {
-  margin-right: 40px;
   margin-left: auto;
   display: flex;
   align-items: center;
@@ -38,12 +37,6 @@ body {
   overflow: hidden;
 }
 
-/* Apply safe area insets for notched devices */
-.ios-device body {
-  padding: var(--safe-area-inset-top, 0) var(--safe-area-inset-right, 0)
-    var(--safe-area-inset-bottom, 0) var(--safe-area-inset-left, 0);
-}
-
 /* ======= App Layout Grid ======= */
 body {
   display: grid;
@@ -53,7 +46,12 @@ body {
     "header"
     "main"
     "footer";
+  /* The part of the screen the browser's own bars leave, so that the footer
+     is never under them, and clear of a phone's notch and home indicator. */
   height: 100vh;
+  height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
   position: relative;
 }
 
@@ -91,18 +89,6 @@ body {
   position: relative;
   z-index: var(--z-index-base);
   width: 100%;
-}
-
-/* Footer */
-.footer {
-  grid-area: footer;
-  height: var(--footer-height);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 var(--space-md);
-  font-size: 14px;
-  color: var(--color-text-light);
 }
 
 /* ======= Common Controls ======= */
@@ -201,10 +187,6 @@ body {
   .header {
     padding: 0 var(--space-lg);
   }
-
-  .footer {
-    padding: 0 var(--space-lg);
-  }
 }
 
 /* Large Desktop Layout */
@@ -217,26 +199,6 @@ body {
 
 /* ======= Dark Mode Support ======= */
 /* Dark mode styling is now defined in variables.css */
-
-/* ======= PWA Optimizations ======= */
-@media (display-mode: standalone) {
-  body {
-    height: 100vh;
-    height: calc(
-      100vh - env(safe-area-inset-top) - env(safe-area-inset-bottom)
-    );
-  }
-
-  .header {
-    padding-top: env(safe-area-inset-top);
-    height: calc(var(--header-height) + env(safe-area-inset-top));
-  }
-
-  .footer {
-    padding-bottom: env(safe-area-inset-bottom);
-    height: calc(var(--footer-height) + env(safe-area-inset-bottom));
-  }
-}
 
 /* ======= Accessibility ======= */
 @media (prefers-reduced-motion: reduce) {

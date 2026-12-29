@@ -59,6 +59,7 @@ export class ChartElement extends HTMLElement {
   private controlsContainer: HTMLDivElement | null = null;
   private clearButton: HTMLButtonElement | null = null; // Now references element in header
   private statusIndicator: HTMLSpanElement | null = null;
+  private resizeObserver: ResizeObserver | null = null;
 
   // Chart state
   private hoveredSensor: string | null = null;
@@ -136,6 +137,11 @@ export class ChartElement extends HTMLElement {
 
     // Set up event listeners
     this.setupEventListeners();
+
+    // The space also changes without the window: the header or the footer
+    // grows when there is more to show in it.
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(this);
 
     // Make sure clear button is properly initialized
     this.updateClearButtonVisibility();
@@ -1219,6 +1225,8 @@ export class ChartElement extends HTMLElement {
    * Clean up resources when removed from DOM
    */
   disconnectedCallback(): void {
+    this.resizeObserver?.disconnect();
+
     // Remove event listeners
     if (this.canvas) {
       this.canvas.removeEventListener("click", this.handleCanvasClick);
