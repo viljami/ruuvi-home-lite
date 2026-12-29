@@ -1,0 +1,58 @@
+@import "../../styles/variables.css";
+
+.heating-room {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-xs);
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  text-align: left;
+}
+
+.heating-room-head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-md);
+}
+
+.heating-room-detail {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-light);
+}
+
+.heating-room[data-warn="true"] {
+  border-color: var(--color-warning, #f59e0b);
+}
+
+/* How far the room follows the weather: empty is steady. */
+.heating-bar {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background-color: var(--color-border);
+  overflow: hidden;
+}
+
+.heating-bar-fill {
+  display: block;
+  height: 100%;
+  background-color: var(--color-primary);
+}
+
+/* The header's button: only there once a sensor is tagged outdoor. */
+.heating-button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.heating-button[hidden] {
+  display: none;
+}
+
+.btn.heating-button {
+  padding-left: var(--space-sm);
+  padding-right: var(--space-sm);
+}

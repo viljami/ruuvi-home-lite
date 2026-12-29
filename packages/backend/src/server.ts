@@ -31,6 +31,7 @@ import { openRebuildMarker } from "./rollup/rebuild-marker.js";
 import { prepareReindex, rebuildReason } from "./reindex.js";
 import { Backfiller } from "./backfill/backfiller.js";
 import { HealthService, sensorHealthMessage } from "./health/health-service.js";
+import { registerHeatingMessages } from "./heating/heating-messages.js";
 import { StreamReader, openBackfillState } from "./backfill/nats-backfill.js";
 import {
   READINGS_SCHEMA_VERSION,
@@ -165,6 +166,17 @@ class RuuviServer {
     });
     health.start();
     registerAirMessages(webServer, store);
+    registerHeatingMessages(
+      webServer,
+      store,
+      async () =>
+        new Map(
+          (await sensorService.getSensorNames()).map((name) => [
+            name.sensorMac.toLowerCase(),
+            name.tags ?? [],
+          ]),
+        ),
+    );
 
     const edgewitClient = new EdgewitClient(config.edgewit);
     const anomalies = new AnomalyService(

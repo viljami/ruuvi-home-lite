@@ -4,6 +4,7 @@ import {
   healthAlerts,
   type AirHistoryMessage,
   type ClientMessage,
+  type HeatingReport,
   type HomeEvent,
   type SensorHealth,
   type SensorHealthMessage,
@@ -21,6 +22,7 @@ import {
   problemCount,
   renderHealthPage,
 } from "./components/HealthPage/HealthPage.js";
+import { renderHeatingPage } from "./components/HeatingPage/HeatingPage.js";
 import {
   renderSensorPage,
   sensorPageTitle,
@@ -51,6 +53,7 @@ export interface AppPagesDeps {
 const nowSeconds = () => Math.floor(Date.now() / 1000);
 // A sensor's week of air quality is asked for again after this long.
 const AIR_HISTORY_SECONDS = 300;
+const HEATING_SECONDS = 600;
 
 export class AppPages {
   private readonly pages = new Pages();
@@ -61,6 +64,8 @@ export class AppPages {
   private mail: MailSettings | null = null;
   private savingEmail = false;
   private namesKnown = false;
+  private heating: HeatingReport | null | undefined = undefined;
+  private heatingAsked = 0;
   private eventsKnown = false;
 
   constructor(
@@ -76,6 +81,10 @@ export class AppPages {
     this.pages.register("events", () => this.eventsPage());
     this.pages.register("event", (id) => (id ? this.eventPage(id) : null));
     this.pages.register("settings", () => this.settingsPage());
+    this.pages.register("heating", () => this.heatingPage());
+    document
+      .getElementById("heating-btn")
+      ?.addEventListener("click", () => this.open("heating"));
     document
       .getElementById("health-btn")
       ?.addEventListener("click", () => this.open("health"));
@@ -122,6 +131,16 @@ export class AppPages {
   // sensor, so none is shown before.
   namesLoaded(): void {
     this.namesKnown = true;
+    // The heating page compares rooms with the weather: its button is
+    // there once a sensor is tagged outdoor. Tags changed: ask again.
+    const button = document.getElementById("heating-btn");
+    if (button) {
+      button.hidden = ![...this.deps.tags.values()].some((tags) =>
+        tags.includes("outdoor"),
+      );
+    }
+    this.heatingAsked = 0;
+    if (this.pages.isOpen) this.refresh();
     this.notify();
   }
 
@@ -176,6 +195,27 @@ export class AppPages {
               }),
           }),
         ].filter((element) => element !== null),
+      }),
+    };
+  }
+
+  setHeating(report: HeatingReport | null): void {
+    this.heating = report;
+    this.refresh();
+  }
+
+  // Asks the server for the report when the one here is old.
+  private heatingPage(): PageView {
+    if (nowSeconds() - this.heatingAsked > HEATING_SECONDS) {
+      this.heatingAsked = nowSeconds();
+      this.deps.send({ type: "getHeating" });
+    }
+    return {
+      title: "Heating",
+      content: renderHeatingPage({
+        report: this.heating,
+        nameOf: (mac) => this.displayName(mac),
+        onOpenSensor: (mac) => this.open("sensor", mac),
       }),
     };
   }

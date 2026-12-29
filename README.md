@@ -302,6 +302,30 @@ past, when a new detector first looks back, are not told at all. The alert
 address is the admin's and is shown to nobody else. Alert mail leaves your
 network through your mail server, and only once you have set it up.
 
+### Heating
+
+Once one sensor is tagged outdoor, a `°C` button appears in the header and
+opens the heating page (`#/heating`). It compares the rooms with the weather
+that sensor measures. No heating power is measured, so the page compares
+rooms and days; it is not an energy bill.
+
+| It shows | From | Read it as |
+| --- | --- | --- |
+| Degree days of 7 and 30 days | each day's mean outdoor temperature below 17 °C | how hard the weather was on the heating: set a bill beside the degree days of its weeks |
+| How far a room follows the weather | the room's daily mean against the outdoor daily mean over a month | a bar near empty: the heating holds the room steady. A long bar: little heating, or the heat escapes |
+| How fast a room cools | stretches of three hours or more in which it lost a degree or more | the heating turned down, a fire gone out or a window open: a room that loses more per hour holds heat worse |
+| Damp hours | hours of the week at 70 % humidity or more | air that needs airing or heating |
+| Cold corner hours | hours in which an outer corner or window frame would have been at 80 % humidity or more | where mould starts: air more, or heat more |
+| Air changes an hour | how fast a Ruuvi Air's CO₂ fell towards outdoor air in the last day | ventilation: homes aim for about half an air change an hour |
+
+Sensors tagged outdoor, sauna, fridge, freezer or heating are not rooms and
+are left out; when several are tagged outdoor, the first by address is the
+weather. The rooms that follow the weather most are listed first. How a room
+follows the weather needs five days with at least 3 °C between the coldest
+and the warmest. The cold corner is an estimate with a temperature factor of
+0.7: it is as far from the room's temperature as 30 % of the way to the
+outdoor temperature.
+
 ## Ruuvi Cloud history
 
 If your sensors also report to [Ruuvi Cloud](https://cloud.ruuvi.com/), the

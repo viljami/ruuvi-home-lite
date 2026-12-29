@@ -6,6 +6,7 @@ export * from "./derived/index.js";
 export * from "./health/index.js";
 export * from "./home-events/index.js";
 export * from "./alerts/index.js";
+export * from "./heating/index.js";
 
 // Export all events
 export * from "./events/websocket.js";

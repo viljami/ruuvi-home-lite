@@ -178,6 +178,9 @@ class RuuviApp {
           })),
         );
         break;
+      case "heating":
+        this.pages.setHeating(message.data);
+        break;
       case "alertSettings":
         this.pages.setMailSettings(message);
         break;
