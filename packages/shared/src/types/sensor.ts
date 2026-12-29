@@ -160,8 +160,9 @@ export function suggestTag(name: string): string | null {
 
 export interface SensorName {
   sensorMac: string;
-  customName: string; // empty for a sensor that only has tags
+  customName: string; // empty for a sensor without a name of its own
   tags?: string[];
+  color?: string; // "#rrggbb", given once and never changed
   createdAt: number;
   updatedAt: number;
 }

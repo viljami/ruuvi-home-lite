@@ -16,6 +16,7 @@ import { MetricSelection } from "./components/chart/ChartMetrics.js";
 
 import { AppPages } from "./AppPages.js";
 
+import { UNKNOWN_SENSOR_COLOR } from "@ruuvi-home/shared";
 import type {
   ServerMessage,
   SensorReadingWithAge,
@@ -40,6 +41,8 @@ class RuuviApp {
   >();
   private sensorNames = new Map<string, string>();
   private sensorTags = new Map<string, string[]>();
+  // Each sensor's own colour, stored on the server (keys: lowercase MAC).
+  private readonly sensorColors = new Map<string, string>();
   private readonly pages = new AppPages({
     names: this.sensorNames,
     tags: this.sensorTags,
@@ -49,17 +52,6 @@ class RuuviApp {
     signOut: () => this.logout(),
     send: (message) => this.wsManager.send(message),
   });
-  private colors = [
-    "#4a9eff", // bright blue
-    "#ff6b6b", // coral red
-    "#4ecdc4", // cyan green
-    "#ff9f40", // bright orange
-    "#c7ff6b", // lime yellow
-    "#ffeaa7", // light yellow
-    "#b48eff", // soft purple / lavender
-    "#ff4fa3", // hot pink / magenta
-    "#7dff72", // neon green
-  ];
   private currentTimeRange: TimeRange = "day";
 
   private isAdmin = false;
@@ -124,8 +116,9 @@ class RuuviApp {
       onStatusChange: (status) => this.updateConnectionStatus(status),
       // On every (re)connect: the range being viewed, not always "day".
       initialRequests: () => [
-        { type: "getData", timeRange: this.currentTimeRange },
+        // First: the graph draws the sensors in the colours this brings.
         { type: "getSensorNames" },
+        { type: "getData", timeRange: this.currentTimeRange },
         { type: "getLatestReadings" },
         { type: "getSensorHealth" },
         { type: "getEvents" },
@@ -312,13 +305,16 @@ class RuuviApp {
     this.sensorNames.clear();
 
     this.sensorTags.clear();
+    this.sensorColors.clear();
 
-    message.data.forEach(({ sensorMac, customName, tags }) => {
+    message.data.forEach(({ sensorMac, customName, tags, color }) => {
       const mac = sensorMac.toLowerCase();
       // A sensor with only tags has an empty name.
       if (customName) this.sensorNames.set(mac, customName);
       if (tags?.length) this.sensorTags.set(mac, tags);
+      if (color) this.sensorColors.set(mac, color);
     });
+    this.chartElement?.setSensorColors(this.sensorColors);
 
     this.renderLatestReadings();
     this.pages.namesLoaded();
@@ -407,18 +403,10 @@ class RuuviApp {
     const reading = this.latestReadings.get(sensorMac);
     if (!reading) return;
 
-    const sortedReadings = Array.from(this.latestReadings.values()).sort(
-      (a, b) => a.sensorMac.localeCompare(b.sensorMac),
-    );
-    const sensorIndex = sortedReadings.findIndex(
-      (r) => r.sensorMac === sensorMac,
-    );
-
     const existingCard = this.sensorCards.get(sensorMac);
     if (existingCard) {
       existingCard.update({
         reading,
-        sensorIndex,
         isAdmin: this.isAdmin,
         isActive: this.chartElement?.isSensorActive(sensorMac) || false,
         sensorNames: this.sensorNames,
@@ -457,13 +445,10 @@ class RuuviApp {
       (a, b) => a.sensorMac.localeCompare(b.sensorMac),
     );
 
-    this.chartElement?.setSensors(sortedReadings.map((r) => r.sensorMac));
-
-    sortedReadings.forEach((reading, index) => {
+    sortedReadings.forEach((reading) => {
       const sensorCard = new SensorCard({
         reading,
-        sensorIndex: index,
-        colors: this.colors,
+        color: this.sensorColors.get(reading.sensorMac) ?? UNKNOWN_SENSOR_COLOR,
         sensorNames: this.sensorNames,
         problems: this.pages.problemsOf(reading.sensorMac),
         isAdmin: this.isAdmin,

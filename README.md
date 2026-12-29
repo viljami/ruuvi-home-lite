@@ -149,7 +149,7 @@ Balena takes no variables in `ports`, so to use another port, edit the
 ```
 Ruuvi Gateway --MQTT--> NATS (MQTT listener, port 1883, or 8883 with TLS)
                          |  stream RUUVI: every message, 3 years
-                         |  bucket ruuvi_sensor_names: sensor names
+                         |  bucket ruuvi_sensor_names: names, tags, colours
 Ruuvi Cloud --cloud-import--^  (optional: history, only where there are gaps)
                          v
                       backend --_bulk--> Edgewit (one index, 3-year retention,
@@ -173,8 +173,12 @@ Ruuvi Cloud --cloud-import--^  (optional: history, only where there are gaps)
   after Edgewit has stored its reading. Each reading has a deterministic id
   (`<tag>-<timestamp>-<measurementSequence>`), so a redelivery or a replay
   never creates duplicates.
-- **Sensor names and tags** live in a NATS key-value bucket, because they are
-  typed in by people and must survive a rebuild of Edgewit.
+- **Sensor names, tags and colours** live in a NATS key-value bucket, because
+  they must survive a rebuild of Edgewit. A sensor is given its colour the
+  first time it is heard and keeps it for good, on every device: adding,
+  removing or renaming sensors changes no other sensor's colour. There are 20
+  colours, picked to be easy to tell apart on the dark background; only a
+  home with more sensors than that has two with the same one.
 - **Each reading is stored with what can be worked out from it**: the dew
   point and the water in the air (g/m³) from temperature and humidity, and
   [Ruuvi's air quality score](https://docs.ruuvi.com/ruuvi-air-firmware/ruuvi-indoor-air-quality-score-iaqs)

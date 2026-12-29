@@ -11,7 +11,7 @@ import type {
   AirNumber,
   SensorReading,
 } from "../../../types/index.js";
-import { BUCKET_SECONDS } from "@ruuvi-home/shared";
+import { BUCKET_SECONDS, UNKNOWN_SENSOR_COLOR } from "@ruuvi-home/shared";
 import { ChartSeries, type ChartDataPoint } from "../ChartSeries.js";
 import {
   drawLine,
@@ -47,7 +47,6 @@ export interface ChartElementConfig {
   showTemperature?: boolean;
   showHumidity?: boolean;
   showMinMaxBands?: boolean;
-  colors?: string[];
 }
 
 export type { ChartDataPoint };
@@ -65,8 +64,8 @@ export class ChartElement extends HTMLElement {
   private hoveredSensor: string | null = null;
   private data: Map<string, ChartDataPoint[]> = new Map();
   private readonly series = new ChartSeries();
-  // The sensor cards' order, which decides each sensor's colour.
-  private listedSensors: readonly string[] = [];
+  // Each sensor's own colour (keys: lowercase MAC).
+  private sensorColors: ReadonlyMap<string, string> = new Map();
   private timeRange: TimeRange = "day";
   private activeSensors = new Set<string>();
   private devicePixelRatio: number = 1;
@@ -90,17 +89,6 @@ export class ChartElement extends HTMLElement {
     showTemperature: true,
     showHumidity: true,
     showMinMaxBands: true,
-    colors: [
-      "#4a9eff", // bright blue
-      "#ff6b6b", // coral red
-      "#4ecdc4", // cyan green
-      "#ff9f40", // bright orange
-      "#c7ff6b", // lime yellow
-      "#ffeaa7", // light yellow
-      "#b48eff", // soft purple / lavender
-      "#ff4fa3", // hot pink / magenta
-      "#7dff72", // neon green
-    ],
   };
 
   // Chart configuration
@@ -435,11 +423,11 @@ export class ChartElement extends HTMLElement {
   }
 
   /**
-   * The sensors in the order of their cards. A line has its card's colour
-   * also when sensors before it have no data in the chart.
+   * Each sensor's own colour, by lowercase MAC. It never depends on which
+   * other sensors there are or have data in the chart.
    */
-  setSensors(sensorMacs: readonly string[]): void {
-    this.listedSensors = sensorMacs.map((mac) => mac.toLowerCase());
+  setSensorColors(colors: ReadonlyMap<string, string>): void {
+    this.sensorColors = new Map(colors);
     this.drawChart();
   }
 
@@ -844,17 +832,8 @@ export class ChartElement extends HTMLElement {
     );
   }
 
-  // A sensor without a card yet comes after the listed ones, so it never
-  // moves their colours.
   private sensorColor(sensorMac: string): string {
-    const unlisted = [...this.data.keys()]
-      .filter((mac) => !this.listedSensors.includes(mac))
-      .sort();
-    const index = [...this.listedSensors, ...unlisted].indexOf(sensorMac);
-    return (
-      this.config.colors?.[index % (this.config.colors?.length || 1)] ||
-      "#4a9eff"
-    );
+    return this.sensorColors.get(sensorMac) ?? UNKNOWN_SENSOR_COLOR;
   }
 
   /**

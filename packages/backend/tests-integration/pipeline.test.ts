@@ -242,6 +242,24 @@ run("pipeline against real NATS and Edgewit", () => {
     ).toBe(false);
   });
 
+  it("keeps a sensor's colour through a rename and a new connection", async () => {
+    const colorOf = async (mac: string) => {
+      const names = await openSensorNames(connection, config.nats.namesBucket);
+      return (await names.getSensorNames()).find((n) => n.sensorMac === mac)
+        ?.color;
+    };
+    const names = await openSensorNames(connection, config.nats.namesBucket);
+    await names.assignColors([TAG_B]);
+    const color = await colorOf(TAG_B);
+    expect(color).toMatch(/^#[0-9a-f]{6}$/);
+
+    await names.assignColors([TAG_A, TAG_B]);
+    await names.setSensorName(TAG_B, "Sauna");
+    await names.deleteSensorName(TAG_B);
+    expect(await colorOf(TAG_B)).toBe(color);
+    expect(await colorOf(TAG_A)).not.toBe(color);
+  });
+
   it("buffers in JetStream while the ingester is down, and rebuilds rollups for late readings", async () => {
     const watermark = (await store.rollupState()).watermark;
     await ingester.stop();
