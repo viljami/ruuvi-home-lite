@@ -219,6 +219,8 @@ export interface SensorHealthMessage extends BaseMessage {
 export interface ErrorMessage extends BaseMessage {
   type: "error";
   message: string;
+  // The time window whose data could not be read, when that is what failed.
+  timeRange?: TimeRange;
 }
 
 // Answered only to the admin who asked.

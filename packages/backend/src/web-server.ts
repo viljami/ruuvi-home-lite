@@ -413,6 +413,7 @@ export class WebServer extends EventEmitter {
         const errorMessage: ErrorMessage = {
           type: "error",
           message: "Failed to retrieve data",
+          timeRange: timeRange as TimeRange,
         };
         ws.send(JSON.stringify(errorMessage));
       }

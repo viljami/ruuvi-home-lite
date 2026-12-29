@@ -3,12 +3,17 @@ import { TimeRangePicker } from "../src/components/TimeRangePicker/TimeRangePick
 
 const onPick = vi.fn();
 let buttons: HTMLElement;
+let dropdown: HTMLElement;
 let select: HTMLSelectElement;
+let picker: TimeRangePicker;
 
 const active = () =>
   [...buttons.querySelectorAll<HTMLElement>(".active")].map(
     (button) => button.dataset.range,
   );
+
+const busy = () =>
+  [buttons, dropdown].map((element) => element.getAttribute("aria-busy"));
 
 beforeEach(() => {
   onPick.mockClear();
@@ -17,8 +22,10 @@ beforeEach(() => {
     <button data-range="hour">Hour</button>
     <button data-range="day" class="active">Day</button>
     <button data-range="week">Week</button>`;
+  dropdown = document.createElement("div");
   select = document.createElement("select");
-  new TimeRangePicker(buttons, select, onPick);
+  dropdown.append(select);
+  picker = new TimeRangePicker(buttons, select, onPick);
 });
 
 describe("TimeRangePicker", () => {
@@ -43,5 +50,16 @@ describe("TimeRangePicker", () => {
     expect(onPick).toHaveBeenCalledExactlyOnceWith("hour");
     expect(active()).toEqual(["hour"]);
     expect(select.value).toBe("hour");
+  });
+
+  it("is not loading at first", () => {
+    expect(busy()).toEqual([null, null]);
+  });
+
+  it("marks the buttons and the dropdown while a window loads", () => {
+    picker.setLoading(true);
+    expect(busy()).toEqual(["true", "true"]);
+    picker.setLoading(false);
+    expect(busy()).toEqual([null, null]);
   });
 });
