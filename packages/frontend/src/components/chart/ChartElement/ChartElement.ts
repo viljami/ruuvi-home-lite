@@ -65,6 +65,8 @@ export class ChartElement extends HTMLElement {
   private hoveredSensor: string | null = null;
   private data: Map<string, ChartDataPoint[]> = new Map();
   private readonly series = new ChartSeries();
+  // The sensor cards' order, which decides each sensor's colour.
+  private listedSensors: readonly string[] = [];
   private timeRange: TimeRange = "day";
   private activeSensors = new Set<string>();
   private devicePixelRatio: number = 1;
@@ -433,6 +435,15 @@ export class ChartElement extends HTMLElement {
   }
 
   /**
+   * The sensors in the order of their cards. A line has its card's colour
+   * also when sensors before it have no data in the chart.
+   */
+  setSensors(sensorMacs: readonly string[]): void {
+    this.listedSensors = sensorMacs.map((mac) => mac.toLowerCase());
+    this.drawChart();
+  }
+
+  /**
    * Draw what the header's metric chips have on.
    */
   setMetrics(selection: MetricSelection): void {
@@ -694,11 +705,9 @@ export class ChartElement extends HTMLElement {
     const hasHoveredSensor = this.hoveredSensor !== null;
 
     // Draw non-hovered, non-active sensors first (background)
-    sortedSensors.forEach((sensorMac, index) => {
+    sortedSensors.forEach((sensorMac) => {
       const points = this.data.get(sensorMac)!;
-      const color =
-        this.config.colors?.[index % (this.config.colors?.length || 1)] ||
-        "#4a9eff";
+      const color = this.sensorColor(sensorMac);
       const isHovered = this.hoveredSensor === sensorMac;
       const isActive = this.activeSensors.has(sensorMac);
 
@@ -727,11 +736,9 @@ export class ChartElement extends HTMLElement {
     });
 
     // Now draw active and hovered sensors on top (foreground)
-    sortedSensors.forEach((sensorMac, index) => {
+    sortedSensors.forEach((sensorMac) => {
       const points = this.data.get(sensorMac)!;
-      const color =
-        this.config.colors?.[index % (this.config.colors?.length || 1)] ||
-        "#4a9eff";
+      const color = this.sensorColor(sensorMac);
       const isHovered = this.hoveredSensor === sensorMac;
       const isActive = this.activeSensors.has(sensorMac);
 
@@ -775,10 +782,8 @@ export class ChartElement extends HTMLElement {
             x: (timestamp) =>
               padding.left +
               ((timestamp - this.timeBounds.minX) / span) * chartWidth,
-            colorOf: (mac) => {
-              const index = sortedSensors.indexOf(mac);
-              return index === -1 ? null : this.sensorColor(index);
-            },
+            colorOf: (mac) =>
+              sortedSensors.includes(mac) ? this.sensorColor(mac) : null,
           })
         : [];
     drawMarkers(
@@ -801,9 +806,9 @@ export class ChartElement extends HTMLElement {
       !highlighted(mac) &&
       (this.activeSensors.size > 0 || this.hoveredSensor !== null);
     const series: AirStripSeries[] = sortedSensors
-      .map((mac, index) => ({
+      .map((mac) => ({
         points: this.data.get(mac) ?? [],
-        color: this.sensorColor(index),
+        color: this.sensorColor(mac),
         opacity: dimmed(mac) ? 0.15 : 1,
         emphasized: highlighted(mac),
       }))
@@ -839,7 +844,13 @@ export class ChartElement extends HTMLElement {
     );
   }
 
-  private sensorColor(index: number): string {
+  // A sensor without a card yet comes after the listed ones, so it never
+  // moves their colours.
+  private sensorColor(sensorMac: string): string {
+    const unlisted = [...this.data.keys()]
+      .filter((mac) => !this.listedSensors.includes(mac))
+      .sort();
+    const index = [...this.listedSensors, ...unlisted].indexOf(sensorMac);
     return (
       this.config.colors?.[index % (this.config.colors?.length || 1)] ||
       "#4a9eff"

@@ -457,6 +457,8 @@ class RuuviApp {
       (a, b) => a.sensorMac.localeCompare(b.sensorMac),
     );
 
+    this.chartElement?.setSensors(sortedReadings.map((r) => r.sensorMac));
+
     sortedReadings.forEach((reading, index) => {
       const sensorCard = new SensorCard({
         reading,
