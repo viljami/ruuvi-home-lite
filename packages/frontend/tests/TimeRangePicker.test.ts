@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { TimeRangePicker } from "../src/components/TimeRangePicker/TimeRangePicker.js";
 
@@ -61,5 +62,17 @@ describe("TimeRangePicker", () => {
     expect(busy()).toEqual(["true", "true"]);
     picker.setLoading(false);
     expect(busy()).toEqual([null, null]);
+  });
+
+  // A name without keyframes is no error in CSS: the ring just stands still.
+  it("defines the animations that its styles use", () => {
+    const css = readFileSync(
+      "src/components/TimeRangePicker/TimeRangePicker.css",
+      "utf8",
+    );
+    const used = [...css.matchAll(/([\w-]+) [\d.]+s\b/g)].map((m) => m[1]);
+    const defined = [...css.matchAll(/@keyframes ([\w-]+)/g)].map((m) => m[1]);
+    expect(used).toHaveLength(2);
+    expect(defined).toEqual(expect.arrayContaining(used));
   });
 });
