@@ -2,13 +2,14 @@
 # End-to-end test of install.sh on a clean machine (CI runs it on arm64 and
 # amd64). Installs from this checkout with a locally built app image, sends
 # one Ruuvi Gateway message over MQTT, checks it is stored, then checks that
-# a second run keeps the passwords, that MQTT over TLS switches on and off,
-# and that --uninstall --purge removes everything.
+# a second run keeps the passwords, that --analysis makes a read-only user,
+# that MQTT over TLS switches on and off, and that --uninstall --purge
+# removes everything.
 #
 #   docker build -t ruuvi-home-lite:ci .
 #   sudo scripts/e2e-install.sh ruuvi-home-lite:ci
 #
-# It uses ports 1883, 8883 and 80 and the Docker project ruuvi-home-lite, so
+# It uses ports 1883, 8883, 9200 and 80 and the Docker project ruuvi-home-lite, so
 # never run it on a machine with a real install.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -62,6 +63,29 @@ done
 
 echo "--- --status"
 grep -q '"healthy":true' <<<"$(bash "$DIR/install.sh" --dir "$DIR" --status)" || fail "--status is not healthy"
+
+echo "--- --analysis makes a user that reads the readings and changes nothing"
+edgewit() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+[ "$(edgewit http://127.0.0.1:9200)" = 000 ] || fail "Edgewit has a port before --analysis"
+analysis="$(bash "$DIR/install.sh" --dir "$DIR" --analysis)" || fail "--analysis: $analysis"
+viewer="$(sed -n 's/^Password: *//p' <<<"$analysis")"
+[ -n "$viewer" ] || fail "--analysis printed no password"
+grep -q '^DASHBOARDS_SERVER_PASSWORD=' <<<"$analysis" || fail "--analysis printed no server password"
+for _ in $(seq 30); do
+  [ "$(edgewit -u "analyst:$viewer" http://127.0.0.1:9200/ruuvi-readings/_count)" = 200 ] && break
+  sleep 2
+done
+[ "$(edgewit -u "analyst:$viewer" http://127.0.0.1:9200/ruuvi-readings/_count)" = 200 ] || fail "analyst cannot read the readings"
+[ "$(edgewit -u "analyst:$viewer" -X DELETE http://127.0.0.1:9200/ruuvi-readings)" = 403 ] || fail "analyst may delete the readings"
+[ "$(edgewit -u "analyst:$viewer" -X POST -H 'content-type: application/json' -d '{}' http://127.0.0.1:9200/ruuvi-readings/_doc)" = 403 ] || fail "analyst may write readings"
+grep -q '^9200/tcp -> 127.0.0.1:9200$' <<<"$(docker port ruuvi-edgewit)" || fail "Edgewit's port is not on loopback only"
+bash "$DIR/install.sh" --dir "$DIR" --analysis-off
+[ "$(edgewit http://127.0.0.1:9200)" = 000 ] || fail "Edgewit still has a port after --analysis-off"
+for _ in $(seq 30); do
+  [ "$(stored)" = 1 ] && break
+  sleep 2
+done
+[ "$(stored)" = 1 ] || fail "the reading is gone after --analysis-off"
 
 echo "--- --mqtt-tls: the gateway's TLS settings work, plain MQTT and a missing certificate do not"
 bash "$DIR/install.sh" --dir "$DIR" --mqtt-tls --yes

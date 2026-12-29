@@ -463,6 +463,20 @@ same aggregation on that index from those summaries.
   a replay is complete before the job passes over its hours. Until then the
   long views read every reading and are slower.
 
+## Explore with OpenSearch Dashboards
+
+For questions the dashboard does not answer, OpenSearch Dashboards on a PC
+or Mac can read the same readings from Edgewit on the Pi, through an SSH
+tunnel and signed in as a user that can read and nothing else. Dashboards
+does not run on the Pi. On the Pi:
+
+```sh
+sudo bash /opt/ruuvi-home-lite/install.sh --analysis
+```
+
+prints the passwords; [analysis/README.md](analysis/README.md) has the rest,
+with a starter dashboard to import. `--analysis-off` closes it again.
+
 ## Updates that give stored readings new values
 
 A release may keep more of each reading than the one before (3.2.0 added
