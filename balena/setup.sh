@@ -409,8 +409,9 @@ Done. Once the device has downloaded the release:
 TEXT
 if [ -n "$MQTT_CERT" ]; then
   cat <<TEXT
-  Gateway:    MQTT over SSL to $MQTT_ADDRESS (exactly this), port 8883,
-              user "gateway". Tick "Use custom SSL certificate for the
+  Gateway:    First set the transport to MQTT over SSL (the address then
+              starts with mqtts://, not mqtt://). Server $MQTT_ADDRESS
+              (exactly this), port 8883, user "gateway". Tick "Use custom SSL certificate for the
               server" and upload this file:
               $MQTT_CERT
               Leave the client certificate off.

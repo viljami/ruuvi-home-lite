@@ -409,7 +409,7 @@ Copy the certificate to the computer you set up the gateway from. Run there:
 
 Ruuvi Gateway settings (gateway web UI, Cloud options, MQTT):
 
-  Transport      MQTT over SSL
+  Transport      MQTT over SSL  (first: the address then starts with mqtts://)
   Server         $address  (exactly this, or the gateway refuses the certificate)
   Port           8883
   Username       gateway

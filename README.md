@@ -313,7 +313,7 @@ file on your computer and prints where.
 
 | Setting | Value |
 | --- | --- |
-| Transport | MQTT over SSL |
+| Transport | MQTT over SSL. Set it first: it changes the port, and the address then starts with `mqtts://`, not `mqtt://` |
 | Server | the address from step 2, letter by letter |
 | Port | `8883` |
 | Username, password | as before |
@@ -332,6 +332,7 @@ balena, look at the cards.
 | What you see | Cause |
 | --- | --- |
 | The gateway says `ESP_ERR_MBEDTLS_SSL_HANDSHAKE_FAILED`, or `--mqtt-check` shows a TLS handshake error | The gateway's server is not exactly the certificate's address (an IP address in one and a name in the other is enough), or the certificate is not uploaded |
+| The gateway says `Error 32776` (`0x8008`), or shows the address as `mqtt://` | It still sends plain MQTT, and the TLS port hangs up on it: set the transport to MQTT over SSL, then check the port again |
 | `the login as gateway was refused` | `NATS_GATEWAY_PASS` was changed without restarting NATS: run the installer again |
 | The first three lines of `--mqtt-check` are `ok`, and nothing has tried to connect | The gateway has another server or port, or a firewall blocks 8883 |
 | The server got a new address | Run step 2 again, then steps 3 to 5 with the new certificate |
