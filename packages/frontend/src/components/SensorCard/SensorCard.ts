@@ -21,6 +21,8 @@ export interface SensorCardConfig {
   onClick?: (sensorMac: string) => void;
   // Opens the sensor's own page; the card then shows a button for it.
   onOpen?: (sensorMac: string) => void;
+  // What is wrong with the sensor, in words; a dot shows when not empty.
+  problems?: string[];
 }
 
 // True on devices with a mouse or trackpad. Environments without
@@ -197,6 +199,7 @@ export class SensorCard extends HTMLElement {
     this.refreshAge();
 
     this.renderAir();
+    this.renderProblems();
   }
 
   // A Ruuvi Air's CO2 and PM2.5, before the name; nothing for a RuuviTag.
@@ -220,6 +223,26 @@ export class SensorCard extends HTMLElement {
       } else {
         delete this.airElement.dataset.co2;
       }
+    }
+  }
+
+  // A quiet card stays quiet: the dot is only there when something is wrong.
+  private renderProblems(): void {
+    const problems = this.config.problems ?? [];
+    let dot = this.querySelector<HTMLElement>(".sensor-problem");
+    if (problems.length === 0) {
+      dot?.remove();
+      return;
+    }
+    if (!dot && this.leftContainer) {
+      dot = document.createElement("span");
+      dot.className = "sensor-problem";
+      dot.setAttribute("role", "img");
+      this.leftContainer.insertBefore(dot, this.macElement);
+    }
+    if (dot) {
+      dot.title = problems.join("\n");
+      dot.setAttribute("aria-label", problems.join(". "));
     }
   }
 
@@ -299,8 +322,12 @@ export class SensorCard extends HTMLElement {
     const currentAir = this.airElement?.textContent ?? null;
     const newAir = airSummary(this.config.reading)?.text ?? null;
 
+    const shownProblems =
+      this.querySelector<HTMLElement>(".sensor-problem")?.title ?? "";
+
     // Only update if there are meaningful changes
     if (
+      shownProblems === (this.config.problems ?? []).join("\n") &&
       currentTemp === newTemp &&
       currentHumidity === newHumidity &&
       currentAir === newAir &&

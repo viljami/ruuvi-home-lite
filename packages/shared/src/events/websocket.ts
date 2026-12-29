@@ -5,6 +5,7 @@ import {
   AggregatedSensorData,
   TimeRange,
 } from "../types/sensor.js";
+import type { HealthReport } from "../health/sensor-health.js";
 
 // Base message interface
 export interface BaseMessage {
@@ -50,7 +51,12 @@ export interface SetSensorTagsMessage extends BaseMessage {
   adminToken: string;
 }
 
+export interface GetSensorHealthMessage extends BaseMessage {
+  type: "getSensorHealth";
+}
+
 export type ClientMessage =
+  | GetSensorHealthMessage
   | SetSensorTagsMessage
   | DeleteSensorNameMessage
   | GetDataMessage
@@ -121,6 +127,15 @@ export interface SensorNameDeletedMessage extends BaseMessage {
   sensorMac: string;
 }
 
+// What may be wrong with the sensors or the gateway (shared/health). Sent on
+// request, and to everyone when what is wrong changes.
+export interface SensorHealthMessage extends BaseMessage {
+  type: "sensorHealth";
+  data: HealthReport;
+  // While an update is giving older readings new values: how far it is.
+  historyUpdatePercent?: number;
+}
+
 export interface ErrorMessage extends BaseMessage {
   type: "error";
   message: string;
@@ -135,6 +150,7 @@ export type ServerMessage =
   | SensorNamesMessage
   | SensorNameSetMessage
   | SensorNameDeletedMessage
+  | SensorHealthMessage
   | ErrorMessage;
 
 export type WebSocketMessage = ClientMessage | ServerMessage;
@@ -160,6 +176,7 @@ export function isServerMessage(
     "sensorNames",
     "sensorNameSet",
     "sensorNameDeleted",
+    "sensorHealth",
     "error",
   ].includes(message.type);
 }

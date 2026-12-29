@@ -12,11 +12,7 @@ import { ThemeService } from "./services/ThemeService.js";
 import { MetricChips } from "./components/MetricChips/MetricChips.js";
 import { MetricSelection } from "./components/chart/ChartMetrics.js";
 
-import {
-  renderSensorPage,
-  sensorPageTitle,
-} from "./components/SensorPage/SensorPage.js";
-import { Pages, type PageView } from "./utils/Pages.js";
+import { AppPages } from "./AppPages.js";
 
 import type {
   ServerMessage,
@@ -42,7 +38,13 @@ class RuuviApp {
   >();
   private sensorNames = new Map<string, string>();
   private sensorTags = new Map<string, string[]>();
-  private readonly pages = new Pages();
+  private readonly pages = new AppPages({
+    names: this.sensorNames,
+    tags: this.sensorTags,
+    readings: this.latestReadings,
+    admin: () => ({ isAdmin: this.isAdmin, token: this.adminToken ?? "" }),
+    send: (message) => this.wsManager.send(message),
+  });
   private colors = [
     "#4a9eff", // bright blue
     "#ff6b6b", // coral red
@@ -94,9 +96,6 @@ class RuuviApp {
       this.chartElement.setStatus("connecting");
     }
 
-    this.pages.register("sensor", (mac) =>
-      mac ? this.sensorPage(mac.toLowerCase()) : null,
-    );
     this.pages.start();
 
     // Then connect to WebSocket and set up viewport listeners
@@ -122,6 +121,7 @@ class RuuviApp {
         { type: "getData", timeRange: this.currentTimeRange },
         { type: "getSensorNames" },
         { type: "getLatestReadings" },
+        { type: "getSensorHealth" },
       ],
     });
 
@@ -155,6 +155,10 @@ class RuuviApp {
         break;
       case "sensorNames":
         this.handleSensorNames(message);
+        break;
+      case "sensorHealth":
+        this.pages.setHealth(message);
+        this.renderLatestReadings();
         break;
       default:
         console.warn("Unknown message type received:", message);
@@ -265,26 +269,6 @@ class RuuviApp {
 
     this.renderLatestReadings();
     this.pages.refresh();
-  }
-
-  private sensorPage(sensorMac: string): PageView {
-    const admin = { sensorMac, adminToken: this.adminToken ?? "" };
-    const model = {
-      sensorMac,
-      name: this.sensorNames.get(sensorMac) ?? null,
-      tags: this.sensorTags.get(sensorMac) ?? [],
-      reading: this.latestReadings.get(sensorMac) ?? null,
-      isAdmin: this.isAdmin,
-      onRename: (customName: string) =>
-        this.wsManager.send(
-          customName
-            ? { type: "setSensorName", customName, ...admin }
-            : { type: "deleteSensorName", ...admin },
-        ),
-      onTags: (tags: string[]) =>
-        this.wsManager.send({ type: "setSensorTags", tags, ...admin }),
-    };
-    return { title: sensorPageTitle(model), content: renderSensorPage(model) };
   }
 
   private updateAdminUI(): void {
@@ -420,6 +404,7 @@ class RuuviApp {
         isAdmin: this.isAdmin,
         isActive: this.chartElement?.isSensorActive(sensorMac) || false,
         sensorNames: this.sensorNames,
+        problems: this.pages.problemsOf(sensorMac),
       });
     } else {
       this.renderLatestReadings();
@@ -460,6 +445,7 @@ class RuuviApp {
         sensorIndex: index,
         colors: this.colors,
         sensorNames: this.sensorNames,
+        problems: this.pages.problemsOf(reading.sensorMac),
         isAdmin: this.isAdmin,
         isActive: this.chartElement?.isSensorActive(reading.sensorMac) || false,
         onHover: (sensorMac) => {

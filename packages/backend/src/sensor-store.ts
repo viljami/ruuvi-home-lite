@@ -1,8 +1,9 @@
-import type {
-  AggregatedSensorData,
-  ExtendedSensorReadingWithAge,
-  SensorName,
-  TimeRange,
+import {
+  BUCKET_SECONDS,
+  type AggregatedSensorData,
+  type ExtendedSensorReadingWithAge,
+  type SensorName,
+  type TimeRange,
 } from "@ruuvi-home/shared";
 
 // What the web server needs from the readings store (Edgewit) and the sensor
@@ -37,16 +38,7 @@ export const TIME_RANGE_HOURS: Record<TimeRange, number> = {
   year: 8760,
 };
 
-// Bucket width the dashboard draws for each range, in seconds: 60 to 365
-// points per sensor. Every reading is stored, so each bucket aggregates
-// many readings.
-export const BUCKET_SECONDS: Record<TimeRange, number> = {
-  hour: 60,
-  day: 900,
-  week: 3600,
-  month: 21600,
-  year: 86400,
-};
+export { BUCKET_SECONDS };
 
 export const rangeSeconds = (range: TimeRange): number =>
   TIME_RANGE_HOURS[range] * 3600;

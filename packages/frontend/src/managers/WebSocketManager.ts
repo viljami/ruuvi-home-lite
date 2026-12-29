@@ -1,3 +1,4 @@
+import { isServerMessage } from "@ruuvi-home/shared";
 import type {
   ClientMessage,
   ServerMessage,
@@ -53,7 +54,7 @@ export class WebSocketManager {
     this.ws.onmessage = (event) => {
       try {
         const message: WebSocketMessage = JSON.parse(event.data);
-        if (this.isServerMessage(message)) {
+        if (isServerMessage(message)) {
           this.config.onMessage(message);
         } else {
           console.warn("Received unexpected message type:", message);
@@ -124,19 +125,4 @@ export class WebSocketManager {
     return this.ws?.readyState === WebSocket.OPEN;
   }
 
-  private isServerMessage(message: WebSocketMessage): message is ServerMessage {
-    const validTypes = [
-      "historicalData",
-      "sensorData",
-      "latestReadings",
-      "bucketUpdate",
-      "adminAuthResult",
-      "sensorNames",
-      "sensorNameSet",
-      "sensorNameDeleted",
-      "error",
-    ];
-
-    return validTypes.includes(message.type);
-  }
 }

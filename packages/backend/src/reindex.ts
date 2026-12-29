@@ -26,18 +26,26 @@ export async function prepareReindex(
   store: EdgewitStore,
 ): Promise<ReindexResult> {
   const jsm = await jetstreamManager(connection);
-  const stream = await jsm.streams.info(nats.stream);
+  // A first start has neither the stream nor the consumer yet: the
+  // ingester creates them.
+  const orWhenMissing =
+    <T>(fallback: T) =>
+    (error: unknown): T => {
+      if (/(stream|consumer) not found/.test(String(error))) {
+        return fallback;
+      }
+      throw error;
+    };
+  const streamMessages = await jsm.streams
+    .info(nats.stream)
+    .then((stream) => stream.state.messages)
+    .catch(orWhenMissing(0));
   const deletedIndices = await store.deleteAllIndices();
   const deletedConsumer = await jsm.consumers
     .delete(nats.stream, nats.consumer)
-    .catch((error: unknown) => {
-      if (String(error).includes("consumer not found")) {
-        return false;
-      }
-      throw error;
-    });
+    .catch(orWhenMissing(false));
   return {
-    streamMessages: stream.state.messages,
+    streamMessages,
     deletedIndices,
     deletedConsumer,
   };

@@ -202,3 +202,14 @@ export interface ChartScale {
   min: number;
   max: number;
 }
+
+// Bucket width the dashboard draws for each range, in seconds: 60 to 365
+// points per sensor. Every reading is stored, so each bucket aggregates
+// many readings.
+export const BUCKET_SECONDS: Readonly<Record<TimeRange, number>> = {
+  hour: 60,
+  day: 900,
+  week: 3600,
+  month: 21600,
+  year: 86400,
+};

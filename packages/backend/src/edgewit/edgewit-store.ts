@@ -1,4 +1,9 @@
-import type { ExtendedSensorReading, TimeRange } from "@ruuvi-home/shared";
+import type {
+  ExtendedSensorReading,
+  SensorFacts,
+  TimeRange,
+} from "@ruuvi-home/shared";
+import { healthQuery, parseHealthFacts } from "../health/health-query.js";
 import {
   parseTimeRange,
   previousBucketStart,
@@ -271,6 +276,15 @@ export class EdgewitStore implements ReadingStore {
       ...parseAggregated(rolledUp.body),
       ...parseAggregated(recent.body),
     ]);
+  }
+
+  // What the gateway heard of each sensor in the last day (health/).
+  async healthFacts(now: number): Promise<SensorFacts[]> {
+    const { readingsIndex } = this.options;
+    return parseHealthFacts(
+      (await this.search(readingsIndex, healthQuery(now))).body,
+      now,
+    );
   }
 
   // Which 15-minute slots hold readings (see coverage.ts).

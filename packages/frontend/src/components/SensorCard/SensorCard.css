@@ -308,3 +308,12 @@ sensor-card.sensor-active.touch-active {
     width: 44px;
   }
 }
+
+/* ======= Something is wrong with the sensor ======= */
+.sensor-problem {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--color-warning);
+}
