@@ -90,13 +90,23 @@ run("anomaly detection in Edgewit", () => {
       idle: () => true,
       onChange: (_all, fresh) => created.push(...fresh),
     });
-    // The detector's look at the past takes a moment.
-    for (let i = 0; i < 30 && events.length === 0; i++) {
+    // The detector's results arrive piece by piece: the event grows until
+    // it holds the heat.
+    const heatOf = (e: HomeEvent) =>
+      e.values.find((v) => v.name === "temperature")?.value ?? 0;
+    const near = () =>
+      events
+        .filter((e) => Math.abs(e.start - hot) < 3 * 3600)
+        .sort((a, b) => heatOf(b) - heatOf(a))[0];
+    const heat = () => {
+      const event = near();
+      return event ? heatOf(event) : 0;
+    };
+    for (let i = 0; i < 40 && heat() < 40; i++) {
       await sleep(2000);
       await service.refresh();
     }
-    expect(events.length).toBeGreaterThan(0);
-    const event = events.find((e) => Math.abs(e.start - hot) < 3 * 3600);
+    const event = near();
     expect(event).toMatchObject({
       kind: "climate",
       sensorMac: MAC,
@@ -106,7 +116,7 @@ run("anomaly detection in Edgewit", () => {
     expect(temperature.value).toBeGreaterThan(40);
     expect(temperature.usual).toBeGreaterThan(15);
     expect(temperature.usual).toBeLessThan(30);
-    expect(created).toContainEqual(event);
+    expect(created.map((e) => e.id)).toContain(event!.id);
 
     // Edgewit has a copy to search.
     await client.expect("POST", `/${eventsIndex}/_refresh`);

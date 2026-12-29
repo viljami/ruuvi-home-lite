@@ -4,6 +4,7 @@ import {
   eventTitle,
   eventValueWords,
   mergeEpisodes,
+  settleValue,
   type HomeEvent,
   type ScoredInterval,
 } from "@ruuvi-home/shared";
@@ -38,8 +39,18 @@ describe("episodes", () => {
         start: 0,
         end: 1800,
         score: 3.4,
-        values: [{ name: "temperature", value: 23.4 }],
+        values: [{ name: "temperature", value: 23.4, low: 22.1, high: 23.4 }],
       },
+    ]);
+  });
+
+  it("knows how low and how high each value went", () => {
+    const heat = (start: number, value: number) =>
+      interval(start, 3, { values: [{ name: "temperature", value }] });
+    // The first unusual interval is already in the heat.
+    const [sauna] = episodes([heat(0, 70), heat(600, 74), heat(1200, 21)]);
+    expect(sauna?.values).toEqual([
+      { name: "temperature", value: 21, low: 21, high: 74 },
     ]);
   });
 
@@ -102,6 +113,31 @@ describe("mergeEpisodes", () => {
       score: 4,
       values: [{ name: "temperature", value: 24, usual: 21 }],
     });
+  });
+
+  it("shows the end of the range that is further from usual", () => {
+    const heat = (start: number, value: number) =>
+      interval(start, 3, { values: [{ name: "temperature", value }] });
+    const known: HomeEvent = {
+      ...mergeEpisodes([], episodes([heat(0, 70)])).events[0]!,
+      values: [
+        { name: "temperature", value: 70, usual: 21.4, low: 70, high: 70 },
+      ],
+    };
+    const [whole] = episodes([heat(0, 70), heat(600, 74), heat(1200, 21)]);
+    const { events } = mergeEpisodes([known], [whole!]);
+    expect(events[0]?.values).toEqual([
+      { name: "temperature", value: 74, usual: 21.4, low: 21, high: 74 },
+    ]);
+  });
+
+  it.each([
+    [{ value: 21, usual: 21.4, low: 21, high: 74 }, 74],
+    [{ value: 20, usual: 21, low: 12, high: 22 }, 12],
+    [{ value: 20, usual: null, low: 12, high: 22 }, 20],
+    [{ value: 20, usual: 21 }, 20],
+  ])("settles %j on %s", (value, shown) => {
+    expect(settleValue({ name: "temperature", ...value }).value).toBe(shown);
   });
 
   it("changes nothing when it has seen the episode", () => {

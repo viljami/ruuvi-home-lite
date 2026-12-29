@@ -11,6 +11,17 @@ export interface EventValue {
   name: string; // a field of the readings: temperature, humidity, co2, pm25
   value: number;
   usual: number | null;
+  // The lowest and highest it was during the event.
+  low?: number;
+  high?: number;
+}
+
+// With the usual value known, the one to show is the end of the range
+// that is further from it: a sauna's heat, not the room it cooled back to.
+export function settleValue(value: EventValue): EventValue {
+  const { usual, low, high } = value;
+  if (usual === null || low === undefined || high === undefined) return value;
+  return { ...value, value: high - usual >= usual - low ? high : low };
 }
 
 export interface HomeEvent {
@@ -52,7 +63,9 @@ export interface Episode {
   start: number;
   end: number;
   score: number;
-  values: { name: string; value: number }[]; // each at its furthest
+  // Each value at its furthest from the episode's first interval, with the
+  // range it moved in.
+  values: { name: string; value: number; low: number; high: number }[];
 }
 
 const sameSeries = (
@@ -82,13 +95,25 @@ export function episodes(intervals: readonly ScoredInterval[]): Episode[] {
         const base = first.find((v) => v.name === kept.name)?.value;
         const next = interval.values.find((v) => v.name === kept.name);
         if (base === undefined || !next) return kept;
-        return Math.abs(next.value - base) > Math.abs(kept.value - base)
-          ? next
-          : kept;
+        const further =
+          Math.abs(next.value - base) > Math.abs(kept.value - base);
+        return {
+          name: kept.name,
+          value: further ? next.value : kept.value,
+          low: Math.min(kept.low, next.value),
+          high: Math.max(kept.high, next.value),
+        };
       });
       continue;
     }
-    const episode: Episode = { ...interval };
+    const episode: Episode = {
+      ...interval,
+      values: interval.values.map((v) => ({
+        ...v,
+        low: v.value,
+        high: v.value,
+      })),
+    };
     baseline.set(episode, interval.values);
     all.push(episode);
     if (current) open[at] = episode;
@@ -142,10 +167,15 @@ export function mergeEpisodes(
       episode.score > known.score;
     if (!grew) continue;
     known.score = Math.max(known.score, episode.score);
-    known.values = episode.values.map((value) => ({
-      ...value,
-      usual: known.values.find((v) => v.name === value.name)?.usual ?? null,
-    }));
+    known.values = episode.values.map((value) => {
+      const before = known.values.find((v) => v.name === value.name);
+      return settleValue({
+        ...value,
+        low: Math.min(value.low, before?.low ?? value.low),
+        high: Math.max(value.high, before?.high ?? value.high),
+        usual: before?.usual ?? null,
+      });
+    });
     known.start = Math.min(known.start, episode.start);
     known.end = Math.max(known.end, episode.end);
     changed.add(known);

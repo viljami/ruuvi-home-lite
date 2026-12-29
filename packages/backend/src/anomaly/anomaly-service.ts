@@ -1,6 +1,7 @@
 import {
   episodes,
   mergeEpisodes,
+  settleValue,
   type EventKind,
   type HomeEvent,
 } from "@ruuvi-home/shared";
@@ -24,6 +25,9 @@ export const ANOMALY_INTERVAL_MS = 120_000;
 const LOOK_SECONDS = 48 * 3600;
 const FIRST_LOOK_RETRY_MS = 10_000;
 const FULL_LOOKS = 4;
+// A long past takes a new detector longer than those first looks, so now
+// and then a look reaches all the way back again.
+const FULL_LOOK_EVERY_SECONDS = 3600;
 // The list never grows beyond this; the oldest go first.
 export const MAX_EVENTS = 500;
 
@@ -71,6 +75,7 @@ export class AnomalyService {
   // Looks that still reach all the way back: a new detector's look at the
   // past takes a while to arrive.
   private fullLooks = FULL_LOOKS;
+  private lastFullLook = 0;
   private detectorIds = "";
   private indexReady = false;
 
@@ -150,22 +155,30 @@ export class AnomalyService {
       this.detectorIds = idKey;
       this.fullLooks = FULL_LOOKS;
     }
-    // The first looks reach as far as a new detector looked back.
-    const reach = this.fullLooks > 0 ? LOOK_BACK_DAYS * 86_400 : LOOK_SECONDS;
+    // The first looks, and one an hour, reach as far as a new detector
+    // looked back.
+    const now = this.now();
+    const full =
+      this.fullLooks > 0 || now - this.lastFullLook >= FULL_LOOK_EVERY_SECONDS;
+    if (full) this.lastFullLook = now;
+    const reach = full ? LOOK_BACK_DAYS * 86_400 : LOOK_SECONDS;
     const response = await this.client.expect(
       "POST",
       RESULTS_PATH,
-      resultsQuery(Object.keys(kindOf), this.now() - reach),
+      resultsQuery(Object.keys(kindOf), now - reach),
       [404],
     );
     this.fullLooks = Math.max(0, this.fullLooks - 1);
     const found = episodes(parseResults(response.body, kindOf));
     const before = await this.current();
     const { events, created, changed } = mergeEpisodes(before, found);
-    if (created.length + changed.length === 0) return;
-    for (const event of created) await this.addUsual(event);
-    await this.save(events.slice(-MAX_EVENTS), [...created, ...changed]);
-    this.options.onChange(this.events ?? [], created);
+    // A full list has no room for what is older than all of it.
+    const kept = events.slice(-MAX_EVENTS);
+    const fresh = created.filter((event) => kept.includes(event));
+    if (fresh.length + changed.length === 0) return;
+    for (const event of fresh) await this.addUsual(event);
+    await this.save(kept, [...fresh, ...changed]);
+    this.options.onChange(this.events ?? [], fresh);
   }
 
   // What the values were on the day before the event.
@@ -179,13 +192,15 @@ export class AnomalyService {
         usualQuery(event.sensorMac, fields, event.start),
       );
       const usual = parseUsual(response.body);
-      event.values = event.values.map((value) => ({
-        ...value,
-        usual:
-          usual[value.name] === undefined
-            ? null
-            : Math.round(usual[value.name]! * 100) / 100,
-      }));
+      event.values = event.values.map((value) =>
+        settleValue({
+          ...value,
+          usual:
+            usual[value.name] === undefined
+              ? null
+              : Math.round(usual[value.name]! * 100) / 100,
+        }),
+      );
     } catch (error) {
       console.warn("Could not read what was usual:", String(error));
     }
