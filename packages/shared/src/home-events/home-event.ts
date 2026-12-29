@@ -38,6 +38,8 @@ export interface HomeEvent {
   cause?: string;
   note?: string;
   resolvedAt?: number;
+  // Resolved by itself: the admin expects such events from this sensor.
+  expected?: boolean;
 }
 
 // One interval of one sensor, as a detector scored it.

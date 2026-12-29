@@ -235,7 +235,11 @@ describe("the detectors' results", () => {
 });
 
 describe("AnomalyService", () => {
-  const setup = (events: HomeEvent[] = [], idle = true) => {
+  const setup = (
+    events: HomeEvent[] = [],
+    idle = true,
+    prepare?: (event: HomeEvent) => Promise<HomeEvent>,
+  ) => {
     const client = edgewit([
       [
         /results\/_search/,
@@ -264,10 +268,23 @@ describe("AnomalyService", () => {
         idle: () => idle,
         onChange,
         now: () => 100_000,
+        ...(prepare ? { prepare } : {}),
       },
     );
     return { client, store, onChange, service };
   };
+
+  it("lets a new event be resolved as it is found", async () => {
+    const { store, service } = setup([], true, async (event) => ({
+      ...event,
+      status: "resolved",
+      expected: true,
+    }));
+    await service.refresh();
+    const [event] = await service.current();
+    expect(event).toMatchObject({ status: "resolved", expected: true });
+    expect(store.write).toHaveBeenCalledWith([event]);
+  });
 
   it("makes an event of new results, with what was usual, and tells", async () => {
     const { client, store, onChange, service } = setup();

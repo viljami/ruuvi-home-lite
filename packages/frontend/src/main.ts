@@ -167,7 +167,7 @@ class RuuviApp {
         this.pages.setAirHistory(message);
         break;
       case "events":
-        this.pages.setEvents(message.data);
+        this.pages.setEvents(message.data, message.muted);
         this.chartElement?.setEvents(
           message.data.map((event) => ({
             id: event.id,

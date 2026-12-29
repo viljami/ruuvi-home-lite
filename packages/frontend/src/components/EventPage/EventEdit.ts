@@ -24,6 +24,10 @@ export interface EventEditModel {
   event: HomeEvent;
   isAdmin: boolean;
   onEdit: (edit: EventEdit) => void;
+  // Whether the admin expects events of this kind from this sensor, and
+  // how to say so. Left out: the page has no such control.
+  expected?: boolean;
+  onExpect?: (expected: boolean) => void;
 }
 
 function button(words: string, onClick: () => void): HTMLButtonElement {
@@ -99,7 +103,12 @@ export function eventEditSection(model: EventEditModel): HTMLElement | null {
   if (!model.isAdmin) {
     const said: [string, string][] = [];
     if (causeWords(event.cause)) said.push(["Cause", causeWords(event.cause)]);
-    if (resolved) said.push(["Status", "Resolved"]);
+    if (resolved) {
+      said.push([
+        "Status",
+        event.expected ? "Expected from this sensor" : "Resolved",
+      ]);
+    }
     if (said.length === 0 && !event.note) return null;
     return section(
       "What it was",
@@ -112,13 +121,31 @@ export function eventEditSection(model: EventEditModel): HTMLElement | null {
   );
   status.dataset.status = event.status;
   status.classList.add("event-status");
-  return section(
-    "What it was",
+  const parts: HTMLElement[] = [
     causeButtons(model),
     wordsForm(model),
     status,
     note(
       "A resolved event stays in the graph and in the list, and no longer counts in the header.",
     ),
-  );
+  ];
+  const { onExpect } = model;
+  if (onExpect) {
+    const expected = model.expected === true;
+    const expect = button("Expect this from this sensor", () =>
+      onExpect(!expected),
+    );
+    expect.dataset.expect = "";
+    expect.classList.add("event-status");
+    expect.setAttribute("aria-pressed", String(expected));
+    parts.push(
+      expect,
+      note(
+        expected
+          ? "On: new events like this from this sensor are marked resolved as they are found, and nobody is told. They still show in the graph."
+          : "For what is unusual to the detector but no news to you, such as a sauna heating up. New events like this from this sensor are then marked resolved, with the cause picked above, and nobody is told.",
+      ),
+    );
+  }
+  return section("What it was", ...parts);
 }

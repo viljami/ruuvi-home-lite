@@ -2,8 +2,10 @@ import {
   eventAlerts,
   eventTitle,
   healthAlerts,
+  muteFor,
   type AirHistoryMessage,
   type ClientMessage,
+  type EventMute,
   type HeatingReport,
   type HomeEvent,
   type SensorHealth,
@@ -61,6 +63,7 @@ export class AppPages {
   private readonly airHistory = new Map<string, AirHistoryMessage>();
   private readonly airAsked = new Map<string, number>();
   private events: HomeEvent[] = [];
+  private muted: EventMute[] = [];
   private mail: MailSettings | null = null;
   private savingEmail = false;
   private namesKnown = false;
@@ -110,8 +113,9 @@ export class AppPages {
     this.refresh();
   }
 
-  setEvents(events: HomeEvent[]): void {
+  setEvents(events: HomeEvent[], muted: EventMute[] = []): void {
     this.events = events;
+    this.muted = muted;
     this.eventsKnown = true;
     this.notify();
     const button = document.getElementById("events-btn");
@@ -192,6 +196,16 @@ export class AppPages {
                 id,
                 adminToken: token,
                 ...edit,
+              }),
+            expected: muteFor(this.muted, event) !== undefined,
+            onExpect: (muted) =>
+              this.deps.send({
+                type: "setEventMute",
+                adminToken: token,
+                sensorMac: event.sensorMac,
+                kind: event.kind,
+                muted,
+                ...(event.cause ? { cause: event.cause } : {}),
               }),
           }),
         ].filter((element) => element !== null),

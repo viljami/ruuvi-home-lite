@@ -66,7 +66,9 @@ export function eventRow(
   detail.textContent = [
     eventWhen(event),
     `for ${eventLength(event)}`,
-    ...(event.status === "resolved" ? ["resolved"] : []),
+    ...(event.status === "resolved"
+      ? [event.expected ? "expected" : "resolved"]
+      : []),
   ].join(" · ");
   button.append(title, detail);
   button.addEventListener("click", () => options.onOpen(event.id));

@@ -84,6 +84,33 @@ describe("what an event was", () => {
   });
 
   it.each([
+    [false, true],
+    [true, false],
+  ])("turns expecting such events from %s to %s", (expected, next) => {
+    const onExpect = vi.fn();
+    const section = eventEditSection({
+      event: event(),
+      isAdmin: true,
+      onEdit: vi.fn(),
+      expected,
+      onExpect,
+    })!;
+    const button = section.querySelector<HTMLButtonElement>("[data-expect]")!;
+    expect(button.getAttribute("aria-pressed")).toBe(String(expected));
+    button.click();
+    expect(onExpect).toHaveBeenCalledWith(next);
+  });
+
+  it("tells a visitor that an event was expected", () => {
+    const section = eventEditSection({
+      event: event({ status: "resolved", expected: true }),
+      isAdmin: false,
+      onEdit: vi.fn(),
+    })!;
+    expect(text(section)).toContain("Expected from this sensor");
+  });
+
+  it.each([
     ["open", "Mark as resolved", "resolved"],
     ["resolved", "Open again", "open"],
   ] as const)("turns an %s event with “%s”", (status, words, next) => {
