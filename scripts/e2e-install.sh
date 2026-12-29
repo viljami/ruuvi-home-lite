@@ -64,30 +64,6 @@ done
 echo "--- --status"
 grep -q '"healthy":true' <<<"$(bash "$DIR/install.sh" --dir "$DIR" --status)" || fail "--status is not healthy"
 
-echo "--- --analysis makes a user that reads the readings and changes nothing"
-edgewit() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
-[ "$(edgewit http://127.0.0.1:9200)" = 000 ] || fail "Edgewit has a port before --analysis"
-analysis="$(bash "$DIR/install.sh" --dir "$DIR" --analysis)" || fail "--analysis: $analysis"
-viewer="$(sed -n 's/^Password: *//p' <<<"$analysis")"
-[ -n "$viewer" ] || fail "--analysis printed no password"
-grep -q '^DASHBOARDS_SERVER_PASSWORD=' <<<"$analysis" || fail "--analysis printed no server password"
-for _ in $(seq 30); do
-  [ "$(edgewit -u "analyst:$viewer" http://127.0.0.1:9200/ruuvi-readings/_count)" = 200 ] && break
-  sleep 2
-done
-[ "$(edgewit -u "analyst:$viewer" http://127.0.0.1:9200/ruuvi-readings/_count)" = 200 ] || fail "analyst cannot read the readings"
-grep -q '"count":1[,}]' <<<"$(curl -s -u "analyst:$viewer" http://127.0.0.1:9200/ruuvi-readings/_count)" || fail "the reading is gone after --analysis"
-[ "$(edgewit -u "analyst:$viewer" -X DELETE http://127.0.0.1:9200/ruuvi-readings)" = 403 ] || fail "analyst may delete the readings"
-[ "$(edgewit -u "analyst:$viewer" -X POST -H 'content-type: application/json' -d '{}' http://127.0.0.1:9200/ruuvi-readings/_doc)" = 403 ] || fail "analyst may write readings"
-grep -q '^9200/tcp -> 127.0.0.1:9200$' <<<"$(docker port ruuvi-edgewit)" || fail "Edgewit's port is not on loopback only"
-bash "$DIR/install.sh" --dir "$DIR" --analysis-off
-[ "$(edgewit http://127.0.0.1:9200)" = 000 ] || fail "Edgewit still has a port after --analysis-off"
-for _ in $(seq 30); do
-  grep -q '"healthy":true' <<<"$(bash "$DIR/install.sh" --dir "$DIR" --status)" && break
-  sleep 2
-done
-grep -q '"healthy":true' <<<"$(bash "$DIR/install.sh" --dir "$DIR" --status)" || fail "not healthy after --analysis-off"
-
 echo "--- --mqtt-tls: the gateway's TLS settings work, plain MQTT and a missing certificate do not"
 bash "$DIR/install.sh" --dir "$DIR" --mqtt-tls --yes
 address="$(sed -n 's/^MQTT_TLS_ADDRESS=//p' "$DIR/.env")"
@@ -139,6 +115,30 @@ for _ in $(seq 60); do
   sleep 2
 done
 [ "$(stored)" = 2 ] || fail "the gateway readings did not come back after --cloud-remove"
+
+echo "--- --analysis makes a user that reads the readings and changes nothing"
+edgewit() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+[ "$(edgewit http://127.0.0.1:9200)" = 000 ] || fail "Edgewit has a port before --analysis"
+analysis="$(bash "$DIR/install.sh" --dir "$DIR" --analysis)" || fail "--analysis: $analysis"
+viewer="$(sed -n 's/^Password: *//p' <<<"$analysis")"
+[ -n "$viewer" ] || fail "--analysis printed no password"
+grep -q '^DASHBOARDS_SERVER_PASSWORD=' <<<"$analysis" || fail "--analysis printed no server password"
+for _ in $(seq 30); do
+  [ "$(edgewit -u "analyst:$viewer" http://127.0.0.1:9200/ruuvi-readings/_count)" = 200 ] && break
+  sleep 2
+done
+[ "$(edgewit -u "analyst:$viewer" http://127.0.0.1:9200/ruuvi-readings/_count)" = 200 ] || fail "analyst cannot read the readings"
+grep -Eq '"count":[1-9]' <<<"$(curl -s -u "analyst:$viewer" http://127.0.0.1:9200/ruuvi-readings/_count)" || fail "the reading is gone after --analysis"
+[ "$(edgewit -u "analyst:$viewer" -X DELETE http://127.0.0.1:9200/ruuvi-readings)" = 403 ] || fail "analyst may delete the readings"
+[ "$(edgewit -u "analyst:$viewer" -X POST -H 'content-type: application/json' -d '{}' http://127.0.0.1:9200/ruuvi-readings/_doc)" = 403 ] || fail "analyst may write readings"
+grep -q '^9200/tcp -> 127.0.0.1:9200$' <<<"$(docker port ruuvi-edgewit)" || fail "Edgewit's port is not on loopback only"
+bash "$DIR/install.sh" --dir "$DIR" --analysis-off
+[ "$(edgewit http://127.0.0.1:9200)" = 000 ] || fail "Edgewit still has a port after --analysis-off"
+for _ in $(seq 30); do
+  grep -q '"healthy":true' <<<"$(bash "$DIR/install.sh" --dir "$DIR" --status)" && break
+  sleep 2
+done
+grep -q '"healthy":true' <<<"$(bash "$DIR/install.sh" --dir "$DIR" --status)" || fail "not healthy after --analysis-off"
 
 echo "--- --uninstall --purge removes everything"
 bash "$DIR/install.sh" --dir "$DIR" --uninstall --purge --yes
