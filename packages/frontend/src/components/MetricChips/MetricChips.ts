@@ -9,7 +9,7 @@ import "./MetricChips.css";
 
 // The header's chips that turn the chart's metrics on and off: temperature
 // and humidity always, and each Ruuvi Air value once some sensor has it.
-// Any mix can be on; the choice lasts until the page is reloaded.
+// Any mix can be on; the selection remembers the choice.
 export class MetricChips {
   private available: AirLaneKey[] = [];
 
