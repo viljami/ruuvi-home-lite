@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MetricChips } from "../src/components/MetricChips/MetricChips.js";
 import { MetricSelection } from "../src/components/chart/ChartMetrics.js";
 
@@ -8,6 +8,8 @@ const chips = (container: HTMLElement) =>
   );
 
 describe("MetricChips", () => {
+  beforeEach(() => localStorage.clear());
+
   it("shows temperature and humidity until a sensor has Air values", () => {
     const container = document.createElement("div");
     const selection = new MetricSelection();

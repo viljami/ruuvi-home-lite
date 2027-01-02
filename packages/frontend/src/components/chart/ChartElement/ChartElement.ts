@@ -39,6 +39,7 @@ import {
 } from "../AirStrip.js";
 import { TimeFormatter } from "../../../utils/TimeFormatter.js";
 import { CssUtils } from "../../../utils/CssUtils.js";
+import { SavedList } from "../../../utils/SavedList.js";
 import { oneDecimal } from "../../../utils/Format.js";
 import { ThemeService } from "../../../services/ThemeService.js";
 import "./ChartElement.css";
@@ -67,7 +68,9 @@ export class ChartElement extends HTMLElement {
   // Each sensor's own colour (keys: lowercase MAC).
   private sensorColors: ReadonlyMap<string, string> = new Map();
   private timeRange: TimeRange = "day";
-  private activeSensors = new Set<string>();
+  // The highlighted sensors, remembered in this browser.
+  private readonly savedSensors = new SavedList("ruuvi-chart-sensors");
+  private activeSensors = new Set(this.savedSensors.read());
   private devicePixelRatio: number = 1;
   private isResizing: boolean = false;
   private themeService: ThemeService = ThemeService.getInstance();
@@ -498,6 +501,7 @@ export class ChartElement extends HTMLElement {
     } else {
       this.activeSensors.add(sensorMac);
     }
+    this.savedSensors.write(this.getActiveSensors());
 
     this.updateClearButtonVisibility();
     // Redraw after sensor activation state changes
@@ -523,6 +527,7 @@ export class ChartElement extends HTMLElement {
    */
   clearActiveSensors(): void {
     this.activeSensors.clear();
+    this.savedSensors.write([]);
     this.updateClearButtonVisibility();
     // Redraw after clearing active sensors
     this.drawChart();

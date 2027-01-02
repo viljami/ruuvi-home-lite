@@ -1,7 +1,8 @@
 import type { AirNumber } from "../../types/index.js";
+import { SavedList } from "../../utils/SavedList.js";
 
-// What the chart can draw, and which of it is on. The choice lives in
-// memory only: a refresh starts again from the defaults.
+// What the chart can draw, and which of it is on. The choice is
+// remembered in the browser; the defaults are for a device with none.
 
 // A lane of the Air strip: a value the sensor sends, or Ruuvi's air quality
 // score worked out from its CO2 and PM2.5.
@@ -56,8 +57,14 @@ const DEFAULT_METRICS: readonly ChartMetric[] = [
   "pm25",
 ];
 
+const isChartMetric = (key: string): key is ChartMetric =>
+  Object.hasOwn(METRIC_LABELS, key);
+
 export class MetricSelection {
-  private readonly on = new Set<ChartMetric>(DEFAULT_METRICS);
+  private readonly saved = new SavedList("ruuvi-chart-metrics");
+  private readonly on = new Set<ChartMetric>(
+    this.saved.read()?.filter(isChartMetric) ?? DEFAULT_METRICS,
+  );
 
   has(metric: ChartMetric): boolean {
     return this.on.has(metric);
@@ -67,6 +74,7 @@ export class MetricSelection {
     if (!this.on.delete(metric)) {
       this.on.add(metric);
     }
+    this.saved.write([...this.on]);
   }
 
   // The Air metrics that are on, in chart order.
