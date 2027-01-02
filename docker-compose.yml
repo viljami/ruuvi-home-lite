@@ -45,7 +45,7 @@ services:
     networks: [ruuvi]
 
   edgewit:
-    image: ${EDGEWIT_IMAGE:-ghcr.io/viljami/edgewit:36.1.0}
+    image: ${EDGEWIT_IMAGE:-ghcr.io/viljami/edgewit:38.1.0}
     container_name: ruuvi-edgewit
     restart: unless-stopped
     # Edgewit reads the initial admin password only from the environment, so
